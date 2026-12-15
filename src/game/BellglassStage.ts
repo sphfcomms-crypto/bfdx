@@ -85,6 +85,8 @@ const _mat4 = new THREE.Matrix4();
 const _quat = new THREE.Quaternion();
 const _scale = new THREE.Vector3();
 const _color = new THREE.Color();
+const _rayPlanePt = new THREE.Vector3();
+const _rayOut = new THREE.Vector3();
 
 export class BellglassStageController {
   private readonly mount: HTMLElement;
@@ -140,8 +142,15 @@ export class BellglassStageController {
 
   private sim: BellglassSimulation;
   private pieceMeshes = new Map<string, THREE.Group>();
+  private pieceRoots: THREE.Object3D[] = [];
   private platformBounces: PlatformBounceHandle[] = [];
   private ballMeshes = new Map<number, THREE.Mesh>();
+  private readonly seenBallIds = new Set<number>();
+  private readonly staleBallIds: number[] = [];
+  private readonly trailTailColor = new THREE.Color(0xfff5cc);
+  private readonly trailSparkColor = new THREE.Color(0xffe066);
+  private readonly trailMuzzleColor = new THREE.Color(0xffe485);
+  private readonly trailBlend = new THREE.Color();
   private ballGeo: THREE.SphereGeometry;
 
   private graphicsConfig: StageGraphicsConfig;
@@ -153,6 +162,7 @@ export class BellglassStageController {
   private lastRenderMs = performance.now();
   private elapsedSec = 0;
   private hudSyncAccum = 0;
+  private lastHudSignature = '';
 
   // Cannon kinematics & camera trauma
   private cannonYaw = 0;
@@ -553,6 +563,19 @@ export class BellglassStageController {
   applyCosmetics(equipped: EquippedCosmetics): void {
     this.trailPalette = this.mats.applyCosmetics(equipped);
     this.muzzleRingMat.color.setHex(this.trailPalette.muzzleHex);
+    this.trailTailColor.setHex(this.trailPalette.trailHex);
+    this.trailSparkColor.setHex(this.trailPalette.sparkHex);
+    this.trailMuzzleColor.setHex(this.trailPalette.muzzleHex);
+  }
+
+  private emitHudIfChanged(snap?: SimHudSnapshot): SimHudSnapshot {
+    const s = snap ?? this.sim.getSnapshot();
+    const sig = `${s.stageId}|${s.shotsLeft}|${s.shotsUsed}|${s.targetsCleared}|${s.shotKnockdowns}|${s.waitingToSettle ? 1 : 0}|${s.outcome}`;
+    if (sig !== this.lastHudSignature) {
+      this.lastHudSignature = sig;
+      this.callbacks.onHudUpdate(s);
+    }
+    return s;
   }
 
   setPaused(paused: boolean): void {
@@ -583,10 +606,11 @@ export class BellglassStageController {
     this.trauma = 0;
     this.shotFovKick = 0;
     this.aimGuideTimer = 0;
+    this.lastHudSignature = '';
     this.aimWorld.set(0, 1.4, -2.45);
     this.clearBallsAndParticles();
     this.rebuildStageMeshes();
-    this.callbacks.onHudUpdate(this.sim.getSnapshot());
+    this.emitHudIfChanged();
   }
 
   nudgeAim(dx: number, dy: number): void {
@@ -630,6 +654,20 @@ export class BellglassStageController {
       this.composer.setSize(w, h);
       this.bloomPass?.resolution.set(w, h);
     }
+    this.renderScene();
+  }
+
+  private renderScene(): void {
+    const useComposer =
+      !this.isSoftwareGl &&
+      (this.graphicsConfig.graphics === 'high' || this.graphicsConfig.graphics === 'ultra') &&
+      this.composer;
+
+    if (useComposer && this.composer) {
+      this.composer.render();
+    } else {
+      this.renderer.render(this.scene, this.camera);
+    }
   }
 
   private rebuildStageMeshes(): void {
@@ -637,6 +675,7 @@ export class BellglassStageController {
       this.stageRoot.remove(this.stageRoot.children[0]);
     }
     this.pieceMeshes.clear();
+    this.pieceRoots = [];
     this.platformBounces = [];
 
     for (const plat of this.sim.platforms) {
@@ -655,6 +694,7 @@ export class BellglassStageController {
       const mesh = buildStackPieceMesh(piece, this.mats);
       this.stageRoot.add(mesh);
       this.pieceMeshes.set(piece.id, mesh);
+      this.pieceRoots.push(mesh);
     }
   }
 
@@ -679,26 +719,24 @@ export class BellglassStageController {
     this.pointerNdc.y = -((clientY - rect.top) / Math.max(1, rect.height)) * 2 + 1;
     this.raycaster.setFromCamera(this.pointerNdc, this.camera);
 
-    const pieceRoots = Array.from(this.pieceMeshes.values());
-    const hits = this.raycaster.intersectObjects(pieceRoots, true);
+    const hits = this.raycaster.intersectObjects(this.pieceRoots, true);
     if (hits.length > 0) {
       const pt = hits[0].point;
-      return new THREE.Vector3(
+      return _rayOut.set(
         THREE.MathUtils.clamp(pt.x, -2.5, 2.5),
         THREE.MathUtils.clamp(pt.y, 0.5, 4.0),
         THREE.MathUtils.clamp(pt.z, -3.6, -1.6),
       );
     }
 
-    const planePt = new THREE.Vector3();
-    if (this.raycaster.ray.intersectPlane(this.aimPlane, planePt)) {
-      return new THREE.Vector3(
-        THREE.MathUtils.clamp(planePt.x, -2.5, 2.5),
-        THREE.MathUtils.clamp(planePt.y, 0.5, 4.0),
+    if (this.raycaster.ray.intersectPlane(this.aimPlane, _rayPlanePt)) {
+      return _rayOut.set(
+        THREE.MathUtils.clamp(_rayPlanePt.x, -2.5, 2.5),
+        THREE.MathUtils.clamp(_rayPlanePt.y, 0.5, 4.0),
         -2.45,
       );
     }
-    return this.aimWorld.clone();
+    return _rayOut.copy(this.aimWorld);
   }
 
   private isInCancelZone(clientY: number): boolean {
@@ -879,7 +917,7 @@ export class BellglassStageController {
     this.spawnParticles(sol.muzzle.x, sol.muzzle.y, sol.muzzle.z, 6, this.trailPalette.sparkHex, 3.3);
 
     soundEngine.playCannonFire();
-    this.callbacks.onHudUpdate(this.sim.getSnapshot());
+    this.emitHudIfChanged();
   }
 
   private spawnShockwave(
@@ -972,16 +1010,7 @@ export class BellglassStageController {
       this.lastTickMs = currentMs;
 
       this.update(dt);
-      const useComposer =
-        !this.isSoftwareGl &&
-        (this.graphicsConfig.graphics === 'high' || this.graphicsConfig.graphics === 'ultra') &&
-        this.composer;
-
-      if (useComposer && this.composer) {
-        this.composer.render();
-      } else {
-        this.renderer.render(this.scene, this.camera);
-      }
+      this.renderScene();
 
       if (this.isSoftwareGl) {
         this.afterDraw(tick);
@@ -1047,21 +1076,21 @@ export class BellglassStageController {
           if (ev.combo >= 2) {
             this.callbacks.onTargetCombo?.(ev.combo);
           }
-          this.callbacks.onHudUpdate(this.sim.getSnapshot());
+          this.emitHudIfChanged();
         } else if (ev.type === 'outcome') {
           if (ev.outcome === 'won') {
             soundEngine.playVictoryFanfare();
             this.spawnCelebrationBurst();
           }
-          this.callbacks.onHudUpdate(this.sim.getSnapshot());
-          this.callbacks.onOutcome(this.sim.getSnapshot());
+          const snap = this.emitHudIfChanged();
+          this.callbacks.onOutcome(snap);
         }
       }
 
       this.hudSyncAccum += dt;
       if (this.hudSyncAccum >= 0.12) {
         this.hudSyncAccum = 0;
-        this.callbacks.onHudUpdate(this.sim.getSnapshot());
+        this.emitHudIfChanged();
       }
     }
 
@@ -1146,14 +1175,10 @@ export class BellglassStageController {
     // Sync active cannonballs, ground shadows & glowing multi-hue comet trail
     let trailIdx = 0;
     let ballShadowIdx = 0;
-    const seenBallIds = new Set<number>();
-    const trailTailColor = _color.setHex(this.trailPalette.trailHex).clone();
-    const trailSparkColor = new THREE.Color(this.trailPalette.sparkHex);
-    const trailMuzzleColor = new THREE.Color(this.trailPalette.muzzleHex);
-    const trailBlend = new THREE.Color();
+    this.seenBallIds.clear();
     for (const ball of this.sim.balls) {
       if (!ball.active) continue;
-      seenBallIds.add(ball.id);
+      this.seenBallIds.add(ball.id);
       let bMesh = this.ballMeshes.get(ball.id);
       if (!bMesh) {
         bMesh = new THREE.Mesh(this.ballGeo, this.mats.cannonBall);
@@ -1181,11 +1206,11 @@ export class BellglassStageController {
         _mat4.compose(_vec3, _quat, _scale);
         this.trailMesh.setMatrixAt(trailIdx, _mat4);
         if (frac > 0.68) {
-          trailBlend.copy(trailMuzzleColor).lerp(trailSparkColor, (frac - 0.68) / 0.32);
+          this.trailBlend.copy(this.trailMuzzleColor).lerp(this.trailSparkColor, (frac - 0.68) / 0.32);
         } else {
-          trailBlend.copy(trailTailColor).lerp(trailMuzzleColor, frac / 0.68);
+          this.trailBlend.copy(this.trailTailColor).lerp(this.trailMuzzleColor, frac / 0.68);
         }
-        this.trailMesh.setColorAt(trailIdx, trailBlend);
+        this.trailMesh.setColorAt(trailIdx, this.trailBlend);
         trailIdx++;
       }
     }
@@ -1197,9 +1222,17 @@ export class BellglassStageController {
     this.ballShadowMesh.count = ballShadowIdx;
     this.ballShadowMesh.instanceMatrix.needsUpdate = true;
 
-    for (const [id, bMesh] of this.ballMeshes.entries()) {
-      if (!seenBallIds.has(id)) {
-        this.ballRoot.remove(bMesh);
+    if (this.ballMeshes.size > this.seenBallIds.size) {
+      this.staleBallIds.length = 0;
+      for (const id of this.ballMeshes.keys()) {
+        if (!this.seenBallIds.has(id)) {
+          this.staleBallIds.push(id);
+        }
+      }
+      for (let i = 0; i < this.staleBallIds.length; i++) {
+        const id = this.staleBallIds[i];
+        const bMesh = this.ballMeshes.get(id);
+        if (bMesh) this.ballRoot.remove(bMesh);
         this.ballMeshes.delete(id);
       }
     }
@@ -1258,9 +1291,11 @@ export class BellglassStageController {
 
     // Subtle steady breathing camera with optional decaying trauma shake & damped shot FOV punch
     this.trauma = Math.max(0, this.trauma - dt * 2.4);
-    const prevKick = this.shotFovKick;
-    this.shotFovKick = THREE.MathUtils.damp(this.shotFovKick, 0, 10, dt);
-    if (Math.abs(this.shotFovKick - prevKick) > 0.001 || Math.abs(this.camera.fov - this.baseFov) > 0.005) {
+    if (this.shotFovKick > 0) {
+      this.shotFovKick = THREE.MathUtils.damp(this.shotFovKick, 0, 10, dt);
+      if (this.shotFovKick < 0.001) {
+        this.shotFovKick = 0;
+      }
       this.camera.fov = this.baseFov + this.shotFovKick;
       this.camera.updateProjectionMatrix();
     }
