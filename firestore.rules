@@ -1,0 +1,243 @@
+rules_version = '2';
+service cloud.firestore {
+  match /databases/{database}/documents {
+    // Pillar 0: Default-deny safety net
+    match /{document=**} {
+      allow read, write: if false;
+    }
+
+    // --- Pillar 3: Reusable Hardened Global Helpers ---
+    function isSignedIn() {
+      return request.auth != null;
+    }
+
+    function isVerifiedUser() {
+      return isSignedIn() && request.auth.token.email_verified == true;
+    }
+
+    function isOwner(userId) {
+      return isSignedIn() && request.auth.uid == userId;
+    }
+
+    function isValidId(id) {
+      return id is string && id.size() >= 1 && id.size() <= 128 && id.matches('^[a-zA-Z0-9_\\-]+$');
+    }
+
+    function incoming() {
+      return request.resource.data;
+    }
+
+    function existing() {
+      return resource.data;
+    }
+
+    function isAdmin() {
+      return isVerifiedUser() && (
+        exists(/databases/$(database)/documents/admins/$(request.auth.uid)) ||
+        request.auth.token.email == 'sphfcomms@gmail.com'
+      );
+    }
+
+    // --- Pillar 2: Standalone Entity Validation Blueprints ---
+    function isValidSettings(s) {
+      return s is map
+        && s.keys().hasAll(['graphics', 'refreshRate', 'timeOfDay', 'screenShake', 'muted'])
+        && s.keys().hasOnly(['graphics', 'refreshRate', 'timeOfDay', 'screenShake', 'muted'])
+        && s.graphics in ['light', 'standard', 'high', 'ultra']
+        && s.refreshRate in ['auto', '120', '60']
+        && s.timeOfDay in ['morning', 'noon', 'golden', 'sunset']
+        && s.screenShake is bool
+        && s.muted is bool;
+    }
+
+    function isValidCosmetics(c) {
+      return c is map
+        && c.keys().hasAll(['bonusTickets', 'spentTickets', 'unlockedIds', 'equipped'])
+        && c.keys().hasOnly(['bonusTickets', 'spentTickets', 'unlockedIds', 'equipped'])
+        && c.bonusTickets is int && c.bonusTickets >= 0 && c.bonusTickets <= 50000
+        && c.spentTickets is int && c.spentTickets >= 0 && c.spentTickets <= 50000
+        && c.unlockedIds is list && c.unlockedIds.size() >= 1 && c.unlockedIds.size() <= 64
+        && c.unlockedIds[0] is string && c.unlockedIds[0].size() <= 64
+        && c.equipped is map
+        && c.equipped.keys().hasAll(['cannon', 'ball', 'trail'])
+        && c.equipped.keys().hasOnly(['cannon', 'ball', 'trail'])
+        && c.equipped.cannon is string && c.equipped.cannon.size() >= 1 && c.equipped.cannon.size() <= 64
+        && c.equipped.ball is string && c.equipped.ball.size() >= 1 && c.equipped.ball.size() <= 64
+        && c.equipped.trail is string && c.equipped.trail.size() >= 1 && c.equipped.trail.size() <= 64;
+    }
+
+    function isValidUserProgress(data, userId) {
+      return data is map
+        && data.keys().hasAll([
+          'uid', 'version', 'displayName', 'handle',
+          'records', 'settings', 'cosmetics', 'createdAt', 'updatedAt'
+        ])
+        && data.keys().hasOnly([
+          'uid', 'version', 'displayName', 'handle',
+          'records', 'settings', 'cosmetics', 'createdAt', 'updatedAt'
+        ])
+        && data.uid is string && data.uid == userId && data.uid == request.auth.uid
+        && data.version is int && data.version >= 1 && data.version <= 10
+        && data.displayName is string && data.displayName.size() >= 1 && data.displayName.size() <= 48
+        && data.handle is string && data.handle.size() >= 1 && data.handle.size() <= 32
+        && data.handle.matches('^[a-zA-Z0-9_\\-]+$')
+        && data.records is map && data.records.keys().size() <= 120
+        && isValidSettings(data.settings)
+        && isValidCosmetics(data.cosmetics)
+        && data.createdAt is timestamp
+        && data.updatedAt is timestamp;
+    }
+
+    function isValidChapterId(chapterId) {
+      return chapterId in ['opening-shores', 'wooden-stands', 'bunting-arches', 'twin-pedestals'];
+    }
+
+    function isValidPublishedStage(data, stageId) {
+      return data is map
+        && data.keys().hasAll([
+          'id', 'title', 'subtitle', 'chapterId', 'order', 'par', 'maxShots',
+          'cardAccent', 'platforms', 'pieces', 'published', 'authorUid', 'createdAt', 'updatedAt'
+        ])
+        && data.keys().hasOnly([
+          'id', 'title', 'subtitle', 'chapterId', 'order', 'par', 'maxShots',
+          'cardAccent', 'platforms', 'pieces', 'published', 'authorUid', 'createdAt', 'updatedAt'
+        ])
+        && data.id is string && data.id == stageId && data.id.size() >= 1 && data.id.size() <= 64
+        && data.id.matches('^[a-zA-Z0-9_\\-]+$')
+        && data.title is string && data.title.size() >= 1 && data.title.size() <= 60
+        && data.subtitle is string && data.subtitle.size() <= 140
+        && data.chapterId is string && isValidChapterId(data.chapterId)
+        && data.order is int && data.order >= 0 && data.order <= 200
+        && data.par is int && data.par >= 1 && data.par <= 24
+        && data.maxShots is int && data.maxShots >= data.par && data.maxShots <= 24
+        && data.cardAccent is string && data.cardAccent.size() == 7
+        && data.cardAccent.matches('^#[0-9A-Fa-f]{6}$')
+        && data.platforms is list && data.platforms.size() >= 1 && data.platforms.size() <= 4
+        && data.platforms[0] is map
+        && data.pieces is list && data.pieces.size() >= 1 && data.pieces.size() <= 48
+        && data.pieces[0] is map
+        && data.published is bool
+        && data.authorUid is string && data.authorUid.size() >= 1 && data.authorUid.size() <= 128
+        && data.authorUid.matches('^[a-zA-Z0-9_\\-]+$')
+        && data.createdAt is timestamp
+        && data.updatedAt is timestamp;
+    }
+
+    function isValidPublishedChapter(data, chapterId) {
+      return data is map
+        && data.keys().hasAll(['id', 'name', 'order', 'published', 'authorUid', 'createdAt', 'updatedAt'])
+        && data.keys().hasOnly(['id', 'name', 'order', 'published', 'authorUid', 'createdAt', 'updatedAt'])
+        && data.id is string && data.id == chapterId && isValidChapterId(data.id)
+        && data.name is string && data.name.size() >= 1 && data.name.size() <= 48
+        && data.order is int && data.order >= 0 && data.order <= 20
+        && data.published is bool
+        && data.authorUid is string && data.authorUid.size() >= 1 && data.authorUid.size() <= 128
+        && data.authorUid.matches('^[a-zA-Z0-9_\\-]+$')
+        && data.createdAt is timestamp
+        && data.updatedAt is timestamp;
+    }
+
+    // --- Collection: /users/{userId} (Private Linked Player Progress) ---
+    match /users/{userId} {
+      allow get: if isSignedIn() && isValidId(userId) && isOwner(userId);
+      allow list: if false;
+
+      allow create: if isVerifiedUser()
+        && isValidId(userId)
+        && isOwner(userId)
+        && isValidUserProgress(incoming(), userId)
+        && incoming().createdAt == request.time
+        && incoming().updatedAt == request.time;
+
+      allow update: if isVerifiedUser()
+        && isValidId(userId)
+        && isValidUserProgress(incoming(), userId)
+        && isOwner(userId)
+        && incoming().uid == existing().uid
+        && incoming().createdAt == existing().createdAt
+        && incoming().updatedAt == request.time
+        && incoming().diff(existing()).affectedKeys().hasOnly([
+          'version', 'displayName', 'handle', 'records', 'settings', 'cosmetics', 'updatedAt'
+        ]);
+
+      allow delete: if isVerifiedUser() && isValidId(userId) && isOwner(userId);
+    }
+
+    // --- Collection: /publishedStages/{stageId} (Shared Level Database) ---
+    match /publishedStages/{stageId} {
+      allow get: if isValidId(stageId) && (
+        existing().published == true ||
+        (isSignedIn() && existing().authorUid == request.auth.uid) ||
+        isAdmin()
+      );
+
+      allow list: if resource.data.published == true
+        || (isSignedIn() && resource.data.authorUid == request.auth.uid)
+        || isAdmin();
+
+      allow create: if isVerifiedUser()
+        && isValidId(stageId)
+        && isValidPublishedStage(incoming(), stageId)
+        && incoming().authorUid == request.auth.uid
+        && incoming().createdAt == request.time
+        && incoming().updatedAt == request.time;
+
+      allow update: if isVerifiedUser()
+        && isValidId(stageId)
+        && isValidPublishedStage(incoming(), stageId)
+        && (isAdmin() || existing().authorUid == request.auth.uid)
+        && incoming().id == existing().id
+        && incoming().authorUid == existing().authorUid
+        && incoming().createdAt == existing().createdAt
+        && incoming().updatedAt == request.time
+        && incoming().diff(existing()).affectedKeys().hasOnly([
+          'title', 'subtitle', 'chapterId', 'order', 'par', 'maxShots',
+          'cardAccent', 'platforms', 'pieces', 'published', 'updatedAt'
+        ]);
+
+      allow delete: if isVerifiedUser()
+        && isValidId(stageId)
+        && (isAdmin() || existing().authorUid == request.auth.uid);
+    }
+
+    // --- Collection: /publishedChapters/{chapterId} (Shared Chapter Publish State) ---
+    match /publishedChapters/{chapterId} {
+      allow get: if isValidId(chapterId) && (
+        existing().published == true ||
+        (isSignedIn() && existing().authorUid == request.auth.uid) ||
+        isAdmin()
+      );
+
+      allow list: if resource.data.published == true
+        || (isSignedIn() && resource.data.authorUid == request.auth.uid)
+        || isAdmin();
+
+      allow create: if isVerifiedUser()
+        && isValidId(chapterId)
+        && isValidPublishedChapter(incoming(), chapterId)
+        && incoming().authorUid == request.auth.uid
+        && incoming().createdAt == request.time
+        && incoming().updatedAt == request.time;
+
+      allow update: if isVerifiedUser()
+        && isValidId(chapterId)
+        && isValidPublishedChapter(incoming(), chapterId)
+        && (isAdmin() || existing().authorUid == request.auth.uid)
+        && incoming().id == existing().id
+        && incoming().authorUid == existing().authorUid
+        && incoming().createdAt == existing().createdAt
+        && incoming().updatedAt == request.time
+        && incoming().diff(existing()).affectedKeys().hasOnly([
+          'name', 'order', 'published', 'updatedAt'
+        ]);
+
+      allow delete: if isVerifiedUser() && isValidId(chapterId) && isAdmin();
+    }
+
+    // --- Collection: /admins/{userId} (Read-only Trusted Admin Markers) ---
+    match /admins/{userId} {
+      allow get: if isSignedIn() && isValidId(userId) && isOwner(userId);
+      allow list, create, update, delete: if false;
+    }
+  }
+}

@@ -42,13 +42,13 @@ export function OutcomeModal({
 
   return (
     <div
-      className="fixed inset-0 z-40 flex items-center justify-center p-4 bg-[#081E40]/68"
+      className="fixed inset-0 z-40 flex items-center justify-center safe-area-hud bg-[#081E40]/68"
       role="dialog"
       aria-modal="true"
       aria-labelledby="outcome-heading"
     >
       <div
-        className={`animate-modal-enter pixar-plaque w-full max-w-md max-h-[92vh] overflow-y-auto cabinet-scroll rounded-2xl bg-[#0F3978] border-2 p-6 text-white ${
+        className={`animate-modal-enter pixar-plaque w-full max-w-md max-h-[92dvh] overflow-y-auto cabinet-scroll rounded-2xl bg-[#0F3978] border-2 p-4 sm:p-6 text-white ${
           won && breakdown.total === 3
             ? 'border-[#FFE169] shadow-[0_0_28px_rgba(245,186,59,0.45)]'
             : 'border-[#F5BA3B]'
@@ -154,7 +154,7 @@ export function OutcomeModal({
               type="button"
               data-start="true"
               onClick={onNextStage}
-              className="pixar-btn-gold flex-1 inline-flex items-center justify-center gap-2 px-4 py-2.5 rounded-xl bg-[#F5BA3B] hover:bg-[#FFCA54] text-[#0B2347] font-bold text-sm whitespace-nowrap cursor-pointer"
+              className="pixar-btn-gold w-full sm:w-auto sm:flex-1 min-h-[44px] inline-flex items-center justify-center gap-2 px-4 py-2.5 rounded-xl bg-[#F5BA3B] hover:bg-[#FFCA54] text-[#0B2347] font-bold text-sm whitespace-nowrap cursor-pointer"
             >
               Next Stack
               <ArrowRight className="w-4 h-4" />
@@ -164,7 +164,7 @@ export function OutcomeModal({
               type="button"
               data-start="true"
               onClick={onReplay}
-              className="pixar-btn-gold flex-1 inline-flex items-center justify-center gap-2 px-4 py-2.5 rounded-xl bg-[#F5BA3B] hover:bg-[#FFCA54] text-[#0B2347] font-bold text-sm whitespace-nowrap cursor-pointer"
+              className="pixar-btn-gold w-full sm:w-auto sm:flex-1 min-h-[44px] inline-flex items-center justify-center gap-2 px-4 py-2.5 rounded-xl bg-[#F5BA3B] hover:bg-[#FFCA54] text-[#0B2347] font-bold text-sm whitespace-nowrap cursor-pointer"
             >
               <RotateCcw className="w-4 h-4" />
               Try Again
@@ -175,7 +175,7 @@ export function OutcomeModal({
             <button
               type="button"
               onClick={onReplay}
-              className="pixar-btn-blue inline-flex items-center justify-center gap-1.5 px-3.5 py-2.5 rounded-xl bg-[#164A9E] hover:bg-[#1E5BBF] border border-[#F5BA3B]/50 text-white font-semibold text-sm whitespace-nowrap cursor-pointer"
+              className="pixar-btn-blue flex-1 sm:flex-none min-h-[44px] inline-flex items-center justify-center gap-1.5 px-3.5 py-2.5 rounded-xl bg-[#164A9E] hover:bg-[#1E5BBF] border border-[#F5BA3B]/50 text-white font-semibold text-sm whitespace-nowrap cursor-pointer"
             >
               <RotateCcw className="w-4 h-4" />
               Retry
@@ -185,7 +185,7 @@ export function OutcomeModal({
           <button
             type="button"
             onClick={onOpenStore}
-            className="pixar-btn-blue inline-flex items-center justify-center gap-1.5 px-3.5 py-2.5 rounded-xl bg-[#164A9E] hover:bg-[#1E5BBF] border border-[#F5BA3B]/50 text-white font-semibold text-sm whitespace-nowrap cursor-pointer"
+            className="pixar-btn-blue flex-1 sm:flex-none min-h-[44px] inline-flex items-center justify-center gap-1.5 px-3.5 py-2.5 rounded-xl bg-[#164A9E] hover:bg-[#1E5BBF] border border-[#F5BA3B]/50 text-white font-semibold text-sm whitespace-nowrap cursor-pointer"
           >
             <ShoppingBag className="w-4 h-4 text-[#F8C846]" />
             Shop
@@ -194,14 +194,14 @@ export function OutcomeModal({
           <button
             type="button"
             onClick={onOpenGallery}
-            className="pixar-btn-blue inline-flex items-center justify-center gap-1.5 px-3.5 py-2.5 rounded-xl bg-[#164A9E] hover:bg-[#1E5BBF] border border-[#F5BA3B]/50 text-white font-semibold text-sm whitespace-nowrap cursor-pointer"
+            className="pixar-btn-blue flex-1 sm:flex-none min-h-[44px] inline-flex items-center justify-center gap-1.5 px-3.5 py-2.5 rounded-xl bg-[#164A9E] hover:bg-[#1E5BBF] border border-[#F5BA3B]/50 text-white font-semibold text-sm whitespace-nowrap cursor-pointer"
           >
             <Grid2x2 className="w-4 h-4 text-[#F8C846]" />
             Levels
           </button>
         </div>
 
-        <p className="mt-3 text-[11px] text-[#9BC0EE] text-center">
+        <p className="hidden sm:block mt-3 text-[11px] text-[#9BC0EE] text-center">
           Enter to continue · R to replay · G for Levels · B for Shop
         </p>
       </div>

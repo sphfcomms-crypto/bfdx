@@ -250,14 +250,271 @@ function buildBeachCabana(
   finial.position.y = 2.16;
   cabana.add(roof, finial);
 
-  const shadowGeo = new THREE.PlaneGeometry(2.8, 2.3);
+  // Warm timber front porch deck & step
+  const deckGeo = new THREE.BoxGeometry(2.15, 0.14, 1.92);
+  const deck = new THREE.Mesh(deckGeo, mats.woodTimber);
+  deck.position.set(0, 0.07, 0.14);
+  deck.receiveShadow = true;
+  cabana.add(deck);
+
+  // Scalloped eave fascia beads around thatched roof perimeter
+  const eaveGeo = new THREE.SphereGeometry(0.14, 10, 8);
+  const eaveMat = new THREE.MeshStandardMaterial({ color: 0xdfb26e, roughness: 0.72 });
+  for (let i = 0; i < 14; i++) {
+    const a = (i / 14) * Math.PI * 2;
+    const bead = new THREE.Mesh(eaveGeo, eaveMat);
+    bead.position.set(Math.cos(a) * 1.56, 1.18, Math.sin(a) * 1.56);
+    bead.scale.set(1.25, 0.75, 1.25);
+    cabana.add(bead);
+  }
+
+  // Painted shutters flanking the warm glowing window
+  const shutterGeo = new THREE.BoxGeometry(0.16, 0.48, 0.05);
+  const shutterL = new THREE.Mesh(shutterGeo, awningMat);
+  shutterL.position.set(-0.39, 0.72, 0.74);
+  const shutterR = new THREE.Mesh(shutterGeo, awningMat);
+  shutterR.position.set(0.39, 0.72, 0.74);
+  cabana.add(shutterL, shutterR);
+
+  const shadowGeo = new THREE.PlaneGeometry(2.95, 2.45);
   const shadow = new THREE.Mesh(shadowGeo, mats.contactShadow);
   shadow.rotation.x = -Math.PI / 2;
   shadow.position.y = 0.015;
   cabana.add(shadow);
 
-  disposables.push(bodyGeo, bodyMat, postGeo, winGeo, winMat, awningGeo, awningMat, roofGeo, roofMat, shadowGeo);
+  disposables.push(
+    bodyGeo,
+    bodyMat,
+    postGeo,
+    winGeo,
+    winMat,
+    awningGeo,
+    awningMat,
+    roofGeo,
+    roofMat,
+    deckGeo,
+    eaveGeo,
+    eaveMat,
+    shutterGeo,
+    shadowGeo,
+  );
   return cabana;
+}
+
+/**
+ * Plump scalloped Pixar striped beach umbrella with wooden pole & gleaming brass finial.
+ */
+function buildBeachUmbrella(
+  mats: BeachMaterialLibrary,
+  stripeHex: number,
+  creamHex: number,
+  disposables: Array<{ dispose: () => void }>,
+): THREE.Group {
+  const g = new THREE.Group();
+
+  const poleGeo = new THREE.CylinderGeometry(0.042, 0.052, 2.38, 12);
+  const pole = new THREE.Mesh(poleGeo, mats.woodTimber);
+  pole.position.y = 1.19;
+  pole.castShadow = true;
+  g.add(pole);
+
+  const canopy = new THREE.Group();
+  canopy.position.y = 2.26;
+  const panels = 12;
+  const matA = new THREE.MeshPhysicalMaterial({
+    color: stripeHex,
+    roughness: 0.44,
+    sheen: 0.52,
+    sheenColor: new THREE.Color(0xffffff),
+    side: THREE.DoubleSide,
+  });
+  const matB = new THREE.MeshPhysicalMaterial({
+    color: creamHex,
+    roughness: 0.46,
+    sheen: 0.42,
+    sheenColor: new THREE.Color(0xfff4dd),
+    side: THREE.DoubleSide,
+  });
+
+  const panelAngle = (Math.PI * 2) / panels;
+  const panelGeo = new THREE.SphereGeometry(
+    1.36,
+    5,
+    8,
+    0,
+    panelAngle * 1.01,
+    0,
+    Math.PI * 0.36,
+  );
+  panelGeo.scale(1, 0.56, 1);
+
+  const valanceGeo = new THREE.CylinderGeometry(1.22, 1.26, 0.16, 4, 1, true, 0, panelAngle * 1.01);
+  for (let i = 0; i < panels; i++) {
+    const m = i % 2 === 0 ? matA : matB;
+    const slice = new THREE.Mesh(panelGeo, m);
+    slice.rotation.y = i * panelAngle;
+    slice.castShadow = true;
+    canopy.add(slice);
+
+    const valance = new THREE.Mesh(valanceGeo, m);
+    valance.rotation.y = i * panelAngle;
+    valance.position.y = 0.25;
+    canopy.add(valance);
+  }
+
+  const finialGeo = new THREE.SphereGeometry(0.075, 14, 10);
+  const finial = new THREE.Mesh(finialGeo, mats.goldMetal);
+  finial.position.y = 0.78;
+  canopy.add(finial);
+  g.add(canopy);
+
+  disposables.push(poleGeo, panelGeo, valanceGeo, finialGeo, matA, matB);
+  return g;
+}
+
+/**
+ * Distant soft Mediterranean/Pixar coastal headland with optional miniature striped lighthouse.
+ */
+function buildCoastalHeadland(
+  withLighthouse: boolean,
+  mats: BeachMaterialLibrary,
+  disposables: Array<{ dispose: () => void }>,
+): THREE.Group {
+  const land = new THREE.Group();
+
+  const hillMat = new THREE.MeshStandardMaterial({
+    color: 0x6ea578,
+    roughness: 0.92,
+    metalness: 0.0,
+    envMapIntensity: 0.25,
+  });
+  const cliffMat = new THREE.MeshStandardMaterial({
+    color: 0xd9be98,
+    roughness: 0.9,
+    metalness: 0.0,
+    envMapIntensity: 0.24,
+  });
+  const hillGeo = new THREE.SphereGeometry(1, 20, 14);
+  disposables.push(hillGeo, hillMat, cliffMat);
+
+  const baseRock = new THREE.Mesh(hillGeo, cliffMat);
+  baseRock.scale.set(9.8, 2.7, 6.2);
+  baseRock.position.set(0, 0.25, 0);
+  land.add(baseRock);
+
+  const crown = new THREE.Mesh(hillGeo, hillMat);
+  crown.scale.set(8.2, 3.3, 5.2);
+  crown.position.set(0.8, 1.35, -0.4);
+  land.add(crown);
+
+  const ridge = new THREE.Mesh(hillGeo, hillMat);
+  ridge.scale.set(5.4, 2.6, 4.1);
+  ridge.position.set(-4.2, 0.95, 0.6);
+  land.add(ridge);
+
+  if (withLighthouse) {
+    const lh = new THREE.Group();
+    lh.position.set(-2.4, 3.6, 0.8);
+
+    const creamMat = new THREE.MeshStandardMaterial({ color: 0xfff4e0, roughness: 0.56 });
+    const redMat = new THREE.MeshStandardMaterial({ color: 0xe34b3c, roughness: 0.52 });
+    const lampMat = new THREE.MeshStandardMaterial({
+      color: 0xfff5c0,
+      emissive: 0xffc654,
+      emissiveIntensity: 0.95,
+      roughness: 0.25,
+    });
+
+    const bandHeights: Array<[number, number, number, boolean]> = [
+      [0.45, 0.55, 0.85, false],
+      [1.25, 0.49, 0.78, true],
+      [2.0, 0.43, 0.72, false],
+      [2.68, 0.37, 0.64, true],
+    ];
+    for (const [by, rBot, h, isRed] of bandHeights) {
+      const geo = new THREE.CylinderGeometry(rBot * 0.9, rBot, h, 14);
+      disposables.push(geo);
+      const m = new THREE.Mesh(geo, isRed ? redMat : creamMat);
+      m.position.y = by;
+      lh.add(m);
+    }
+
+    const galleryGeo = new THREE.CylinderGeometry(0.46, 0.42, 0.14, 14);
+    const lanternGeo = new THREE.CylinderGeometry(0.28, 0.28, 0.42, 12);
+    const roofGeo = new THREE.ConeGeometry(0.44, 0.52, 14);
+    const spireGeo = new THREE.SphereGeometry(0.08, 10, 8);
+    disposables.push(creamMat, redMat, lampMat, galleryGeo, lanternGeo, roofGeo, spireGeo);
+
+    const gallery = new THREE.Mesh(galleryGeo, creamMat);
+    gallery.position.y = 3.06;
+    const lantern = new THREE.Mesh(lanternGeo, lampMat);
+    lantern.position.y = 3.34;
+    const roof = new THREE.Mesh(roofGeo, redMat);
+    roof.position.y = 3.8;
+    const spire = new THREE.Mesh(spireGeo, mats.goldMetal);
+    spire.position.y = 4.08;
+    lh.add(gallery, lantern, roof, spire);
+    land.add(lh);
+  }
+
+  return land;
+}
+
+/**
+ * Lightweight smooth Pixar seagull with articulated left/right wing pivots.
+ */
+function buildSeagull(disposables: Array<{ dispose: () => void }>): {
+  root: THREE.Group;
+  leftWing: THREE.Group;
+  rightWing: THREE.Group;
+} {
+  const root = new THREE.Group();
+  const bodyMat = new THREE.MeshStandardMaterial({
+    color: 0xfbfdff,
+    roughness: 0.52,
+    envMapIntensity: 0.45,
+  });
+  const tipMat = new THREE.MeshStandardMaterial({ color: 0x455a74, roughness: 0.58 });
+  const bodyGeo = new THREE.SphereGeometry(0.09, 10, 8);
+  bodyGeo.scale(0.85, 0.72, 2.2);
+  const body = new THREE.Mesh(bodyGeo, bodyMat);
+  root.add(body);
+
+  const wingGeo = new THREE.BoxGeometry(0.36, 0.024, 0.12);
+  const tipGeo = new THREE.BoxGeometry(0.16, 0.02, 0.09);
+  disposables.push(bodyMat, tipMat, bodyGeo, wingGeo, tipGeo);
+
+  const makeWing = (dir: number): THREE.Group => {
+    const pivot = new THREE.Group();
+    const inner = new THREE.Mesh(wingGeo, bodyMat);
+    inner.position.set(dir * 0.19, 0, 0);
+    const tip = new THREE.Mesh(tipGeo, tipMat);
+    tip.position.set(dir * 0.42, -0.015, 0.02);
+    tip.rotation.z = -dir * 0.12;
+    pivot.add(inner, tip);
+    return pivot;
+  };
+
+  const leftWing = makeWing(-1);
+  const rightWing = makeWing(1);
+  root.add(leftWing, rightWing);
+  return { root, leftWing, rightWing };
+}
+
+function createCurvedGrassBladeGeometry(): THREE.BufferGeometry {
+  const geo = new THREE.PlaneGeometry(0.068, 0.62, 1, 6);
+  geo.translate(0, 0.31, 0);
+  const pos = geo.attributes.position as THREE.BufferAttribute;
+  for (let i = 0; i < pos.count; i++) {
+    const x = pos.getX(i);
+    const y = pos.getY(i);
+    const t = Math.max(0, Math.min(1, y / 0.62));
+    const taper = 1 - t * 0.88;
+    const archZ = t * t * 0.24;
+    pos.setXYZ(i, x * taper, y * (1 - t * 0.08), archZ);
+  }
+  geo.computeVertexNormals();
+  return geo;
 }
 
 function buildStarfish(disposables: Array<{ dispose: () => void }>): THREE.Group {
@@ -351,11 +608,13 @@ export function createBeachScenery(
         sky = mix(sky, uZenith, smoothstep(0.18, 0.74, h));
 
         float sunDot = max(0.0, dot(dir, normalize(uSunDir)));
-        float halo = pow(sunDot, 8.0) * 0.45;
-        float disc = smoothstep(0.996, 0.9988, sunDot) * 0.95;
+        float halo = pow(sunDot, 12.0) * 0.18;
+        float disc = smoothstep(0.9965, 0.999, sunDot) * 0.55;
         sky += uSunGlow * (halo + disc);
 
         gl_FragColor = vec4(sky, 1.0);
+        #include <tonemapping_fragment>
+        #include <colorspace_fragment>
       }
     `,
   });
@@ -389,9 +648,8 @@ export function createBeachScenery(
   disposables.push(sandGeo);
   group.add(sand);
 
-  // Coastal sea-grass tufts clustered naturally along outer sand dunes
-  const bladeGeo = new THREE.ConeGeometry(0.036, 0.56, 6);
-  bladeGeo.translate(0, 0.28, 0);
+  // Curved arching coastal sea-grass tufts with olive-to-lime sunlit variation
+  const bladeGeo = createCurvedGrassBladeGeometry();
   const tuftCoords: Array<[number, number]> = [
     [-7.6, -5.8],
     [-9.1, -8.4],
@@ -406,8 +664,10 @@ export function createBeachScenery(
     [14.4, -7.4],
     [8.6, -11.0],
   ];
-  const grassMesh = new THREE.InstancedMesh(bladeGeo, mats.seaGrass, tuftCoords.length * 4);
+  const grassMesh = new THREE.InstancedMesh(bladeGeo, mats.seaGrass, tuftCoords.length * 5);
   const gDummy = new THREE.Object3D();
+  const gColor = new THREE.Color();
+  const grassPalette = [0x5da942, 0x73ba49, 0x4f943c, 0x82c452];
   let gIdx = 0;
   for (let t = 0; t < tuftCoords.length; t++) {
     const [tx, tz] = tuftCoords[t];
@@ -418,16 +678,20 @@ export function createBeachScenery(
       wingFactor *
       backFactor *
       (0.58 + Math.sin(tx * 0.26) * 0.24 + Math.cos(localZ * 0.45) * 0.16);
-    for (let b = 0; b < 4; b++) {
-      const ang = (b / 4) * Math.PI * 2 + t * 0.7;
+    for (let b = 0; b < 5; b++) {
+      const ang = (b / 5) * Math.PI * 2 + t * 0.72;
       gDummy.position.set(tx + Math.cos(ang) * 0.06, duneY - 0.03, tz + Math.sin(ang) * 0.06);
-      gDummy.rotation.set(Math.sin(ang) * 0.34, ang, Math.cos(ang) * 0.34);
-      gDummy.scale.setScalar(0.78 + ((t + b) % 3) * 0.16);
+      gDummy.rotation.set(0.16 + (b % 2) * 0.1, ang, 0);
+      gDummy.scale.setScalar(0.76 + ((t + b) % 3) * 0.18);
       gDummy.updateMatrix();
-      grassMesh.setMatrixAt(gIdx++, gDummy.matrix);
+      grassMesh.setMatrixAt(gIdx, gDummy.matrix);
+      gColor.setHex(grassPalette[(t + b) % grassPalette.length]);
+      grassMesh.setColorAt(gIdx, gColor);
+      gIdx++;
     }
   }
   grassMesh.instanceMatrix.needsUpdate = true;
+  if (grassMesh.instanceColor) grassMesh.instanceColor.needsUpdate = true;
   grassMesh.computeBoundingSphere();
   disposables.push(bladeGeo);
   group.add(grassMesh);
@@ -479,8 +743,10 @@ export function createBeachScenery(
         float band1 = 1.0 - smoothstep(0.02, 0.16, abs(vUv.y - (0.52 + surge + scallop1)));
         float band2 = (1.0 - smoothstep(0.02, 0.14, abs(vUv.y - (0.34 - surge * 0.65 + scallop2)))) * 0.64;
         float edgeFade = smoothstep(0.0, 0.14, vUv.y) * (1.0 - smoothstep(0.84, 1.0, vUv.y));
-        float alpha = clamp((band1 + band2) * edgeFade, 0.0, 0.9);
+        float alpha = clamp((band1 + band2) * edgeFade, 0.0, 0.85);
         gl_FragColor = vec4(uFoamColor, alpha);
+        #include <tonemapping_fragment>
+        #include <colorspace_fragment>
       }
     `,
   });
@@ -542,6 +808,7 @@ export function createBeachScenery(
 
     shader.fragmentShader =
       `
+      uniform float uTime;
       uniform vec3 uShallow;
       uniform vec3 uDeep;
       uniform vec3 uSunDir;
@@ -558,16 +825,22 @@ export function createBeachScenery(
         #include <color_fragment>
         vec3 n = normalize(vWaterNormal);
         vec3 vDir = normalize(cameraPosition - vSeaWorldPos);
-        float fresnel = pow(1.0 - max(dot(n, vDir), 0.0), 3.6) * 0.24;
+        float fresnel = pow(1.0 - max(dot(n, vDir), 0.0), 3.6) * 0.26;
 
-        vec3 waterCol = mix(uShallow, uDeep, smoothstep(0.02, 0.5, vSeaDepth));
-        waterCol = mix(waterCol, uSkyHorizon * 0.9, fresnel * 0.45);
+        vec3 waterCol = mix(uShallow, uDeep, smoothstep(0.02, 0.48, vSeaDepth));
+        waterCol = mix(waterCol, uSkyHorizon * 0.88, fresnel * 0.42);
 
-        float crestScatter = smoothstep(0.42, 1.0, vWaveCrest) * 0.16;
+        // Sunlit Pixar shallow lagoon caustic shimmer near the shoreline
+        float shallowMask = 1.0 - smoothstep(0.0, 0.26, vSeaDepth);
+        float c1 = sin(vSeaWorldPos.x * 1.45 + uTime * 1.25 + sin(vSeaWorldPos.z * 1.2 - uTime * 0.9));
+        float c2 = cos(vSeaWorldPos.z * 1.75 - uTime * 1.45 + cos(vSeaWorldPos.x * 1.1 + uTime * 0.8));
+        float caustic = pow(max(0.0, (c1 * c2 + 1.0) * 0.5), 3.2) * shallowMask * 0.18;
+
+        float crestScatter = smoothstep(0.4, 1.0, vWaveCrest) * 0.13;
         vec3 reflDir = reflect(-normalize(uSunDir), n);
-        float sunSpec = pow(max(dot(reflDir, vDir), 0.0), 76.0) * 1.1;
+        float sunSpec = pow(max(dot(reflDir, vDir), 0.0), 108.0) * 0.56;
 
-        diffuseColor.rgb = waterCol + vec3(crestScatter) + uSunGlow * sunSpec;
+        diffuseColor.rgb = waterCol + vec3(0.45, 0.95, 0.98) * caustic + vec3(crestScatter) + uSunGlow * sunSpec;
         `,
       );
   };
@@ -705,6 +978,16 @@ export function createBeachScenery(
     return m;
   });
 
+  // Gleaming brass collars on bunting timber posts
+  const collarGeo = new THREE.TorusGeometry(0.135, 0.028, 10, 20);
+  collarGeo.rotateX(Math.PI / 2);
+  disposables.push(collarGeo);
+  for (const px of [-4.15, 4.15]) {
+    const collar = new THREE.Mesh(collarGeo, mats.goldMetal);
+    collar.position.set(px, 4.72, -7.2);
+    group.add(collar);
+  }
+
   const pennants: THREE.Mesh[] = [];
   for (let i = 1; i <= 15; i++) {
     const t = i / 16;
@@ -714,6 +997,24 @@ export function createBeachScenery(
     group.add(flag);
     pennants.push(flag);
   }
+
+  // Warm Pixar carnival fairy bulbs nestled along the bunting arch
+  const bulbGeo = new THREE.SphereGeometry(0.056, 10, 8);
+  const bulbMat = new THREE.MeshStandardMaterial({
+    color: 0xfff6d2,
+    emissive: 0xffc654,
+    emissiveIntensity: 1.05,
+    roughness: 0.24,
+  });
+  const bulbCount = 14;
+  const bulbMesh = new THREE.InstancedMesh(bulbGeo, bulbMat, bulbCount);
+  const bulbPoints = Array.from({ length: bulbCount }, (_, i) => {
+    const t = (i + 1.5) / 16;
+    const pt = ropeCurve.getPoint(t);
+    return { x: pt.x, y: pt.y - 0.068, z: pt.z + 0.032, phase: i * 0.65 };
+  });
+  disposables.push(bulbGeo, bulbMat);
+  group.add(bulbMesh);
 
   // 5. Flanking curved-trunk palms with wind sway
   const frondGeo = createCurvedPalmFrondGeometry();
@@ -738,7 +1039,7 @@ export function createBeachScenery(
     palmCrowns.push({ crown: built.crown, phase: built.phase });
   }
 
-  // 6. Detailed beach cabanas on far wings
+  // 6. Detailed beach cabanas + scalloped Pixar beach umbrellas on outer beach wings
   const cabanaL = buildBeachCabana(mats, 0xf9e0ba, 0xe44a3a, disposables);
   cabanaL.position.set(-11.4, 0, -13.0);
   cabanaL.rotation.y = 0.22;
@@ -746,6 +1047,30 @@ export function createBeachScenery(
   cabanaR.position.set(11.6, 0, -13.0);
   cabanaR.rotation.y = -0.22;
   group.add(cabanaL, cabanaR);
+
+  const umbrellaL = buildBeachUmbrella(mats, 0xe64d3d, 0xfff4dc, disposables);
+  umbrellaL.position.set(-6.5, 0.02, -9.4);
+  umbrellaL.rotation.set(0.08, 0.35, -0.14);
+  const umbrellaR = buildBeachUmbrella(mats, 0x17a2b8, 0xfff4dc, disposables);
+  umbrellaR.position.set(6.7, 0.02, -9.6);
+  umbrellaR.rotation.set(0.07, -0.4, 0.14);
+  const umbShadowGeo = new THREE.PlaneGeometry(2.45, 2.45);
+  umbShadowGeo.rotateX(-Math.PI / 2);
+  disposables.push(umbShadowGeo);
+  const umbShadowL = new THREE.Mesh(umbShadowGeo, mats.contactShadow);
+  umbShadowL.position.set(-6.35, 0.014, -9.35);
+  const umbShadowR = new THREE.Mesh(umbShadowGeo, mats.contactShadow);
+  umbShadowR.position.set(6.55, 0.014, -9.55);
+  group.add(umbShadowL, umbShadowR, umbrellaL, umbrellaR);
+
+  // 6a. Distant Mediterranean pastel headlands + red-and-white striped Pixar lighthouse (far bay wings)
+  const headlandL = buildCoastalHeadland(false, mats, disposables);
+  headlandL.position.set(-27.5, -0.3, -46);
+  headlandL.rotation.y = 0.34;
+  const headlandR = buildCoastalHeadland(true, mats, disposables);
+  headlandR.position.set(27.5, -0.3, -47);
+  headlandR.rotation.y = -0.28;
+  group.add(headlandL, headlandR);
 
   // 6b. Seaside timber bollards + draped rope swags along far outer boardwalk wings
   const bollardGeo = new THREE.CylinderGeometry(0.11, 0.13, 0.92, 14);
@@ -786,13 +1111,50 @@ export function createBeachScenery(
     group.add(b.mesh);
   });
 
-  // 8. Soft fluffy Pixar cumulus clouds drifting across coastal horizon
-  const cloudMat = new THREE.MeshStandardMaterial({
-    color: 0xffffff,
-    emissive: new THREE.Color(initialPreset.sunGlow),
-    emissiveIntensity: 0.28,
-    roughness: 0.94,
-    metalness: 0.0,
+  // 7b. Soaring Pixar coastal seagulls gliding high above the turquoise bay
+  const seagulls = [
+    { ...buildSeagull(disposables), centerX: -3.2, baseY: 8.6, z: -22, rx: 4.2, speed: 0.34, phase: 0.4 },
+    { ...buildSeagull(disposables), centerX: 3.8, baseY: 9.8, z: -26, rx: 4.8, speed: 0.28, phase: 2.4 },
+    { ...buildSeagull(disposables), centerX: 0.2, baseY: 11.2, z: -31, rx: 5.5, speed: 0.24, phase: 4.3 },
+  ];
+  for (const sg of seagulls) {
+    sg.root.position.set(sg.centerX, sg.baseY, sg.z);
+    group.add(sg.root);
+  }
+
+  // 8. Painterly Pixar cumulus clouds with warm sunlit crowns & cool sky-lavender undersides
+  const cloudMat = new THREE.ShaderMaterial({
+    uniforms: {
+      uTopColor: { value: new THREE.Color(0xfffcf4) },
+      uBaseColor: { value: new THREE.Color(0xb6d3ef) },
+      uSunGlow: { value: new THREE.Color(initialPreset.sunGlow) },
+      uSunDir: { value: new THREE.Vector3(...initialPreset.sunPos).normalize() },
+    },
+    vertexShader: `
+      varying vec3 vWorldNormal;
+      void main() {
+        vWorldNormal = normalize(mat3(modelMatrix) * normal);
+        gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.0);
+      }
+    `,
+    fragmentShader: `
+      uniform vec3 uTopColor;
+      uniform vec3 uBaseColor;
+      uniform vec3 uSunGlow;
+      uniform vec3 uSunDir;
+      varying vec3 vWorldNormal;
+
+      void main() {
+        vec3 n = normalize(vWorldNormal);
+        float upMix = smoothstep(-0.55, 0.72, n.y);
+        float sunLit = smoothstep(-0.2, 0.9, dot(n, normalize(uSunDir)));
+        vec3 col = mix(uBaseColor, uTopColor, upMix);
+        col = mix(col, mix(uTopColor, uSunGlow, 0.28), sunLit * 0.42);
+        gl_FragColor = vec4(col, 1.0);
+        #include <tonemapping_fragment>
+        #include <colorspace_fragment>
+      }
+    `,
   });
   disposables.push(cloudMat);
   const clouds: Array<{ group: THREE.Group; baseX: number; baseY: number; phase: number }> = [];
@@ -840,7 +1202,18 @@ export function createBeachScenery(
       seaUniforms.uSunGlow.value.set(preset.sunGlow);
       seaUniforms.uSkyHorizon.value.set(preset.skyHorizon);
 
-      cloudMat.emissive.set(preset.sunGlow);
+      cloudMat.uniforms.uSunGlow.value.set(preset.sunGlow);
+      cloudMat.uniforms.uSunDir.value.set(...preset.sunPos).normalize();
+      if (preset.id === 'sunset') {
+        cloudMat.uniforms.uTopColor.value.set('#ffe4cc');
+        cloudMat.uniforms.uBaseColor.value.set('#907eb8');
+      } else if (preset.id === 'golden') {
+        cloudMat.uniforms.uTopColor.value.set('#fff3db');
+        cloudMat.uniforms.uBaseColor.value.set('#a8b6d9');
+      } else {
+        cloudMat.uniforms.uTopColor.value.set('#fffcf4');
+        cloudMat.uniforms.uBaseColor.value.set('#b6d3ef');
+      }
     },
     update: (timeSec: number) => {
       seaUniforms.uTime.value = timeSec;
@@ -856,6 +1229,18 @@ export function createBeachScenery(
         glintMesh.setMatrixAt(i, _glintMat4);
       }
       glintMesh.instanceMatrix.needsUpdate = true;
+
+      // Warm carnival fairy bulbs along the bunting arch
+      for (let i = 0; i < bulbPoints.length; i++) {
+        const bp = bulbPoints[i];
+        const sway = Math.sin(timeSec * 2.2 + bp.phase) * 0.025;
+        const twinkle = 0.88 + 0.18 * Math.sin(timeSec * 3.1 + bp.phase * 1.4);
+        _glintVec.set(bp.x, bp.y + sway * 0.25, bp.z + sway);
+        _glintScale.setScalar(twinkle);
+        _glintMat4.compose(_glintVec, _glintQuat, _glintScale);
+        bulbMesh.setMatrixAt(i, _glintMat4);
+      }
+      bulbMesh.instanceMatrix.needsUpdate = true;
 
       // Drifting sunlit golden coastal dust motes
       for (let i = 0; i < moteSeeds.length; i++) {
@@ -887,6 +1272,20 @@ export function createBeachScenery(
         b.mesh.position.x = b.baseX + offset * 0.35;
         b.mesh.position.y = 0.03 + Math.sin(timeSec * 1.8 + b.phase) * 0.045;
         b.mesh.rotation.z = Math.sin(timeSec * 1.4 + b.phase) * 0.045;
+      }
+
+      // Soaring coastal seagulls with fluid wing flaps & banked turns
+      for (const sg of seagulls) {
+        const ang = timeSec * sg.speed + sg.phase;
+        const nx = sg.centerX + Math.sin(ang) * sg.rx;
+        const ny = sg.baseY + Math.sin(ang * 2.0) * 0.42;
+        const nz = sg.z + Math.cos(ang) * 2.2;
+        sg.root.position.set(nx, ny, nz);
+        sg.root.rotation.y = Math.atan2(Math.cos(ang) * sg.rx, -Math.sin(ang) * 2.2);
+        sg.root.rotation.z = -Math.sin(ang) * 0.22;
+        const flap = Math.sin(timeSec * 5.2 + sg.phase * 2.0) * 0.38;
+        sg.leftWing.rotation.z = flap;
+        sg.rightWing.rotation.z = -flap;
       }
 
       // Soft cloud drift & vertical buoyancy

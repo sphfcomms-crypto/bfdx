@@ -12,8 +12,11 @@ interface StagePreviewCardProps {
  * over golden sand, turquoise water, and coastal sky.
  */
 export function StagePreviewCard({ stage, chapter, className = '' }: StagePreviewCardProps) {
-  const mapX = (wx: number) => 160 + wx * 62;
-  const mapY = (wy: number) => 162 - wy * 38;
+  const maxTopY = stage.pieces.reduce((m, p) => Math.max(m, p.y + p.h * 0.5), 2.8);
+  const scaleY = Math.min(36, 144 / Math.max(3.5, maxTopY + 0.35));
+  const scaleX = Math.min(60, scaleY * 1.58);
+  const mapX = (wx: number) => 160 + wx * scaleX;
+  const mapY = (wy: number) => 166 - wy * scaleY;
 
   return (
     <div
@@ -22,7 +25,7 @@ export function StagePreviewCard({ stage, chapter, className = '' }: StagePrevie
     >
       <svg
         viewBox="0 0 320 180"
-        preserveAspectRatio="xMidYMid slice"
+        preserveAspectRatio="xMidYMax meet"
         className="w-full h-full block"
         aria-hidden="true"
       >
@@ -34,25 +37,25 @@ export function StagePreviewCard({ stage, chapter, className = '' }: StagePrevie
         </defs>
 
         {/* Coastal sky, warm sun halo, turquoise bay, sailboat & golden sand */}
-        <rect x="0" y="0" width="320" height="180" fill={`url(#sky-${stage.id})`} />
+        <rect x="-120" y="0" width="560" height="180" fill={`url(#sky-${stage.id})`} />
         <circle cx="268" cy="34" r="14" fill="#FFF7D6" opacity="0.65" />
         <circle cx="268" cy="34" r="22" fill="#FFF7D6" opacity="0.22" />
         <ellipse cx="64" cy="36" rx="26" ry="10" fill="#FFFFFF" opacity="0.75" />
         <ellipse cx="222" cy="48" rx="24" ry="9" fill="#FFFFFF" opacity="0.65" />
-        <rect x="0" y="96" width="320" height="24" fill={chapter.palette.sea} />
+        <rect x="-120" y="96" width="560" height="24" fill={chapter.palette.sea} />
         <line x1="22" y1="104" x2="64" y2="104" stroke="#E8FCFF" strokeWidth="1.4" opacity="0.55" strokeLinecap="round" />
         <line x1="205" y1="109" x2="256" y2="109" stroke="#E8FCFF" strokeWidth="1.4" opacity="0.5" strokeLinecap="round" />
         {/* Tiny distant sailboat */}
         <polygon points="44,96 52,96 47,82" fill="#FFFFFF" opacity="0.88" />
         <rect x="41" y="96" width="13" height="2.5" rx="1" fill="#F2945B" opacity="0.9" />
-        <rect x="0" y="118" width="320" height="3" fill="#F2FBFF" opacity="0.7" />
-        <rect x="0" y="120" width="320" height="60" fill={chapter.palette.sand} />
-        <line x1="0" y1="121" x2="320" y2="121" stroke="#B67E34" strokeWidth="1.5" opacity="0.35" />
+        <rect x="-120" y="118" width="560" height="3" fill="#F2FBFF" opacity="0.7" />
+        <rect x="-120" y="120" width="560" height="60" fill={chapter.palette.sand} />
+        <line x1="-120" y1="121" x2="440" y2="121" stroke="#B67E34" strokeWidth="1.5" opacity="0.35" />
 
         {/* Striped platforms */}
         {stage.platforms.map((pl) => {
-          const pw = pl.w * 62;
-          const ph = pl.h * 38;
+          const pw = pl.w * scaleX;
+          const ph = pl.h * scaleY;
           const px = mapX(pl.x) - pw / 2;
           const py = mapY(pl.y);
           const baseColor = pl.stripeColor === 'red' ? '#DF392D' : '#1854B8';
@@ -86,8 +89,8 @@ export function StagePreviewCard({ stage, chapter, className = '' }: StagePrevie
           .map((p) => {
             const cx = mapX(p.x);
             const cy = mapY(p.y);
-            const pw = Math.max(10, p.w * 62);
-            const ph = Math.max(10, p.h * 38);
+            const pw = Math.max(10, p.w * scaleX);
+            const ph = Math.max(10, p.h * scaleY);
 
             if (p.kind === 'star_block') {
               return (

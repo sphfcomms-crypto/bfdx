@@ -237,40 +237,40 @@ export function ArcadeStoreModal({
 
   return (
     <div
-      className="fixed inset-0 z-50 flex items-center justify-center p-3 sm:p-6 bg-[#071936]/82"
+      className="fixed inset-0 z-50 flex items-center justify-center p-0 sm:p-6 bg-[#071936]/82"
       role="dialog"
       aria-modal="true"
       aria-labelledby="store-heading"
     >
-      <div className="animate-modal-enter pixar-plaque w-full max-w-3xl max-h-[92vh] flex flex-col rounded-2xl bg-[#0F3978] border-2 border-[#F5BA3B] text-white overflow-hidden">
+      <div className="animate-modal-enter pixar-plaque w-full h-full sm:h-auto sm:max-w-3xl sm:max-h-[92dvh] flex flex-col rounded-none sm:rounded-2xl bg-[#0F3978] border-0 sm:border-2 border-[#F5BA3B] text-white overflow-hidden">
         {/* Header */}
-        <div className="bg-[#0D2E63] border-b border-[#F5BA3B]/30 px-4 sm:px-6 py-4 flex flex-wrap items-center justify-between gap-3 shrink-0">
-          <div className="flex items-center gap-3">
+        <div className="bg-[#0D2E63] border-b border-[#F5BA3B]/30 px-4 sm:px-6 py-3.5 sm:py-4 safe-top-pad flex flex-wrap items-center justify-between gap-3 shrink-0">
+          <div className="flex items-center gap-2.5 sm:gap-3 min-w-0">
             <button
               type="button"
               onClick={onClose}
-              className="pixar-btn-blue inline-flex items-center gap-1.5 px-3 py-2 rounded-xl bg-[#164A9E] hover:bg-[#1E5BBF] border border-[#F5BA3B]/45 text-xs sm:text-sm font-semibold text-white whitespace-nowrap shrink-0 cursor-pointer"
+              className="pixar-btn-blue min-h-[44px] inline-flex items-center gap-1.5 px-3 py-2 rounded-xl bg-[#164A9E] hover:bg-[#1E5BBF] border border-[#F5BA3B]/45 text-xs sm:text-sm font-semibold text-white whitespace-nowrap shrink-0 cursor-pointer"
             >
               <ArrowLeft className="w-4 h-4" />
               Back
             </button>
-            <div>
-              <h2 id="store-heading" className="font-display text-xl sm:text-2xl font-bold text-white leading-tight">
+            <div className="min-w-0">
+              <h2 id="store-heading" className="font-display text-lg sm:text-2xl font-bold text-white leading-tight truncate">
                 Pier Workshop &amp; Style Packs
               </h2>
-              <p className="text-xs text-[#C6DFFB]">
+              <p className="text-[11px] sm:text-xs text-[#C6DFFB] truncate">
                 Complete 3-piece packs &amp; legendary 3D cannon finishes
               </p>
             </div>
           </div>
 
           <div
-            className="inline-flex items-center gap-2 px-3.5 py-2 rounded-xl bg-[#092147] border border-[#F5BA3B]/60 shrink-0"
+            className="inline-flex items-center gap-1.5 sm:gap-2 px-3 py-1.5 sm:px-3.5 sm:py-2 rounded-xl bg-[#092147] border border-[#F5BA3B]/60 shrink-0"
             aria-label={`${availableTickets} Pier Tickets available`}
           >
-            <TicketEmblemIcon className="w-5 h-5 shrink-0" />
+            <TicketEmblemIcon className="w-4 h-4 sm:w-5 sm:h-5 shrink-0" />
             <span
-              className="font-display text-lg font-bold text-[#FFD866] leading-none tabular-nums"
+              className="font-display text-base sm:text-lg font-bold text-[#FFD866] leading-none tabular-nums"
               data-testid="store-tickets"
             >
               {availableTickets}
@@ -280,7 +280,7 @@ export function ArcadeStoreModal({
         </div>
 
         {/* Category Tabs */}
-        <div className="px-4 sm:px-6 pt-4 shrink-0">
+        <div className="px-3 sm:px-6 pt-3 sm:pt-4 shrink-0">
           <div
             className="grid grid-cols-4 gap-1 p-1 rounded-xl bg-[#0B2A59] border border-[#F5BA3B]/25"
             role="tablist"
@@ -299,7 +299,7 @@ export function ArcadeStoreModal({
                     setActiveTab(tab.id);
                     setNotice(null);
                   }}
-                  className={`py-2 px-2 rounded-lg text-xs sm:text-sm font-bold transition-colors whitespace-nowrap cursor-pointer ${
+                  className={`min-h-[44px] sm:min-h-[40px] py-2 px-1.5 sm:px-2 rounded-lg text-[11px] sm:text-sm font-bold transition-colors whitespace-nowrap cursor-pointer ${
                     selected
                       ? 'bg-[#F5BA3B] text-[#0B2347]'
                       : 'text-[#C6DFFB] hover:text-white hover:bg-[#133D80]'
@@ -313,7 +313,7 @@ export function ArcadeStoreModal({
         </div>
 
         {/* Store Item Grid */}
-        <div className="flex-1 overflow-y-auto cabinet-scroll px-4 sm:px-6 py-4">
+        <div className="flex-1 overflow-y-auto cabinet-scroll px-3 sm:px-6 py-4 safe-bottom-pad">
           {notice && (
             <div className="mb-3 rounded-xl bg-[#0A2552] border border-[#F5BA3B]/45 px-3.5 py-2 text-xs sm:text-sm text-[#FFE594] flex items-center gap-2">
               <Sparkles className="w-4 h-4 text-[#F5BA3B] shrink-0" />
@@ -399,7 +399,7 @@ export function ArcadeStoreModal({
                       </span>
 
                       {status.fullyEquipped ? (
-                        <span className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-[#0B254E] border border-[#F5BA3B]/70 text-xs font-bold text-[#FFD866] whitespace-nowrap shrink-0">
+                        <span className="min-h-[40px] inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-[#0B254E] border border-[#F5BA3B]/70 text-xs font-bold text-[#FFD866] whitespace-nowrap shrink-0">
                           <Check className="w-3.5 h-3.5" />
                           Pack Equipped
                         </span>
@@ -407,7 +407,7 @@ export function ArcadeStoreModal({
                         <button
                           type="button"
                           onClick={() => handlePackAction(pack)}
-                          className="pixar-btn-blue inline-flex items-center gap-1.5 px-3.5 py-1.5 rounded-lg bg-[#1A58BA] hover:bg-[#2369D6] border border-[#F5BA3B]/60 text-xs font-bold text-white whitespace-nowrap shrink-0 cursor-pointer"
+                          className="pixar-btn-blue min-h-[40px] inline-flex items-center gap-1.5 px-3.5 py-1.5 rounded-lg bg-[#1A58BA] hover:bg-[#2369D6] border border-[#F5BA3B]/60 text-xs font-bold text-white whitespace-nowrap shrink-0 cursor-pointer"
                         >
                           Equip Pack
                         </button>
@@ -415,7 +415,7 @@ export function ArcadeStoreModal({
                         <button
                           type="button"
                           onClick={() => handlePackAction(pack)}
-                          className={`inline-flex items-center gap-1.5 px-3.5 py-1.5 rounded-lg text-xs font-bold transition-colors whitespace-nowrap shrink-0 cursor-pointer ${
+                          className={`min-h-[40px] inline-flex items-center gap-1.5 px-3.5 py-1.5 rounded-lg text-xs font-bold transition-colors whitespace-nowrap shrink-0 cursor-pointer ${
                             canAfford
                               ? 'pixar-btn-gold bg-[#F5BA3B] hover:bg-[#FFCA54] text-[#0B2347]'
                               : 'bg-[#0B254E] border border-[#3B629E] text-[#8EB0DF]'
@@ -488,7 +488,7 @@ export function ArcadeStoreModal({
                       </div>
 
                       {equipped ? (
-                        <span className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-[#0B254E] border border-[#F5BA3B]/70 text-xs font-bold text-[#FFD866] whitespace-nowrap shrink-0">
+                        <span className="min-h-[40px] inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-[#0B254E] border border-[#F5BA3B]/70 text-xs font-bold text-[#FFD866] whitespace-nowrap shrink-0">
                           <Check className="w-3.5 h-3.5" />
                           Equipped
                         </span>
@@ -496,7 +496,7 @@ export function ArcadeStoreModal({
                         <button
                           type="button"
                           onClick={() => handleItemAction(item)}
-                          className="pixar-btn-blue inline-flex items-center gap-1.5 px-3.5 py-1.5 rounded-lg bg-[#1A58BA] hover:bg-[#2369D6] border border-[#F5BA3B]/60 text-xs font-bold text-white whitespace-nowrap shrink-0 cursor-pointer"
+                          className="pixar-btn-blue min-h-[40px] inline-flex items-center gap-1.5 px-3.5 py-1.5 rounded-lg bg-[#1A58BA] hover:bg-[#2369D6] border border-[#F5BA3B]/60 text-xs font-bold text-white whitespace-nowrap shrink-0 cursor-pointer"
                         >
                           Equip
                         </button>
@@ -504,7 +504,7 @@ export function ArcadeStoreModal({
                         <button
                           type="button"
                           onClick={() => handleItemAction(item)}
-                          className={`inline-flex items-center gap-1.5 px-3.5 py-1.5 rounded-lg text-xs font-bold transition-colors whitespace-nowrap shrink-0 cursor-pointer ${
+                          className={`min-h-[40px] inline-flex items-center gap-1.5 px-3.5 py-1.5 rounded-lg text-xs font-bold transition-colors whitespace-nowrap shrink-0 cursor-pointer ${
                             canAfford
                               ? 'pixar-btn-gold bg-[#F5BA3B] hover:bg-[#FFCA54] text-[#0B2347]'
                               : 'bg-[#0B254E] border border-[#3B629E] text-[#8EB0DF]'

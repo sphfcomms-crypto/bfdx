@@ -542,30 +542,68 @@ export function buildStackPieceMesh(
 }
 
 /**
- * Smooth pearlescent scalloped seashell resting on foreground sand beside the cannon.
+ * Smooth pearlescent Pixar fan-fluted scallop shell with plump rounded ribs,
+ * scalloped beaded outer lip, and soft blush hinge resting on foreground sand.
  */
 export function buildBeachShell(mats: BeachMaterialLibrary): THREE.Group {
   const group = new THREE.Group();
+
+  // Smooth plump rounded radial ribs using tapered CapsuleGeometry fan
+  const ribGeo = new THREE.CapsuleGeometry(0.036, 0.25, 8, 14);
+  ribGeo.rotateX(Math.PI / 2);
+  const beadGeo = new THREE.SphereGeometry(0.044, 14, 10);
+
   for (let i = -4; i <= 4; i++) {
-    const angle = i * 0.175;
-    const ribGeo = new THREE.ConeGeometry(0.064, 0.37, 14);
-    ribGeo.rotateX(Math.PI / 2);
+    const frac = Math.abs(i) / 4;
+    const angle = i * 0.165;
+    const lenScale = 1.05 - frac * 0.22;
     const rib = new THREE.Mesh(ribGeo, mats.shellPearl);
-    rib.position.set(Math.sin(angle) * 0.14, 0.058, -Math.cos(angle) * 0.12);
+    rib.scale.set(0.92 - frac * 0.12, 0.62 - frac * 0.08, lenScale);
+    rib.position.set(
+      Math.sin(angle) * 0.155 * lenScale,
+      0.048 + (1 - frac) * 0.022,
+      -Math.cos(angle) * 0.145 * lenScale,
+    );
     rib.rotation.y = -angle;
+    rib.rotation.x = 0.08;
     rib.castShadow = true;
     rib.receiveShadow = true;
     group.add(rib);
+
+    // Scalloped rounded outer lip bead
+    const tip = new THREE.Mesh(beadGeo, mats.shellPearl);
+    tip.scale.set(1.0, 0.56, 0.9);
+    tip.position.set(
+      Math.sin(angle) * 0.295 * lenScale,
+      0.028 + (1 - frac) * 0.008,
+      -Math.cos(angle) * 0.285 * lenScale,
+    );
+    tip.castShadow = true;
+    tip.receiveShadow = true;
+    group.add(tip);
   }
-  const hinge = new THREE.Mesh(new THREE.SphereGeometry(0.096, 18, 14), mats.shellPearl);
-  hinge.scale.set(1.32, 0.72, 1.0);
-  hinge.position.set(0, 0.052, 0.08);
+
+  // Sculpted umbo hinge + twin wing ears
+  const hinge = new THREE.Mesh(new THREE.SphereGeometry(0.098, 20, 16), mats.shellPearl);
+  hinge.scale.set(1.38, 0.7, 1.05);
+  hinge.position.set(0, 0.056, 0.065);
   hinge.castShadow = true;
+  hinge.receiveShadow = true;
   group.add(hinge);
 
-  const shellShadow = new THREE.Mesh(new THREE.PlaneGeometry(0.62, 0.62), mats.contactShadow);
+  const earGeo = new THREE.SphereGeometry(0.052, 14, 10);
+  for (const side of [-1, 1]) {
+    const ear = new THREE.Mesh(earGeo, mats.shellPearl);
+    ear.scale.set(1.4, 0.5, 0.85);
+    ear.position.set(side * 0.12, 0.036, 0.075);
+    ear.rotation.y = side * 0.25;
+    ear.castShadow = true;
+    group.add(ear);
+  }
+
+  const shellShadow = new THREE.Mesh(new THREE.PlaneGeometry(0.72, 0.72), mats.contactShadow);
   shellShadow.rotation.x = -Math.PI / 2;
-  shellShadow.position.set(0, 0.002, -0.06);
+  shellShadow.position.set(0, 0.004, -0.08);
   group.add(shellShadow);
   return group;
 }

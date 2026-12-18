@@ -167,110 +167,142 @@ export function createBeachMaterials(maxAnisotropy: number): BeachMaterialLibrar
     return s - Math.floor(s);
   };
 
-  // 1. Silky sunlit golden beach sand (512px) with wind-sculpted ripples & mica glints
+  // 1. Painterly Pixar sunlit golden beach sand (512px) — 100% toroidally seamless organic warmth
   const [sandC, sandCtx] = makeCanvas(512, 512);
-  const sandBase = sandCtx.createLinearGradient(0, 0, 512, 512);
-  sandBase.addColorStop(0, '#D4983E');
-  sandBase.addColorStop(0.5, '#CC8E36');
-  sandBase.addColorStop(1, '#D79B42');
-  sandCtx.fillStyle = sandBase;
+  sandCtx.fillStyle = '#DA9F44';
   sandCtx.fillRect(0, 0, 512, 512);
-  for (let y = 0; y < 512; y += 10) {
-    sandCtx.fillStyle = y % 20 === 0 ? 'rgba(255, 224, 158, 0.12)' : 'rgba(176, 114, 34, 0.1)';
+  // Soft painterly dappled sun-warmth pools wrapped seamlessly across all tile borders
+  for (let i = 0; i < 24; i++) {
+    const cx = (i * 197) % 512;
+    const cy = (i * 139) % 512;
+    const rad = 56 + (i % 4) * 26;
+    const innerCol = i % 2 === 0 ? 'rgba(255, 228, 166, 0.12)' : 'rgba(176, 114, 34, 0.095)';
+    for (const ox of [-512, 0, 512]) {
+      for (const oy of [-512, 0, 512]) {
+        const px = cx + ox;
+        const py = cy + oy;
+        if (px + rad < 0 || px - rad > 512 || py + rad < 0 || py - rad > 512) continue;
+        const pool = sandCtx.createRadialGradient(px, py, 4, px, py, rad);
+        pool.addColorStop(0, innerCol);
+        pool.addColorStop(1, 'rgba(218, 159, 68, 0)');
+        sandCtx.fillStyle = pool;
+        sandCtx.fillRect(px - rad, py - rad, rad * 2, rad * 2);
+      }
+    }
+  }
+  // Soft organic curved wind-combed micro-ripples (periodically seamless across X and Y)
+  for (let row = 0; row < 16; row++) {
+    const y = row * 32;
+    const ripGrad = sandCtx.createLinearGradient(0, y, 0, y + 20);
+    ripGrad.addColorStop(0, 'rgba(255, 234, 182, 0.075)');
+    ripGrad.addColorStop(0.5, 'rgba(168, 108, 30, 0.058)');
+    ripGrad.addColorStop(1, 'rgba(255, 234, 182, 0)');
+    sandCtx.fillStyle = ripGrad;
     sandCtx.beginPath();
     sandCtx.moveTo(0, y);
     for (let x = 0; x <= 512; x += 32) {
-      sandCtx.lineTo(x, y + Math.sin((x / 512) * Math.PI * 4 + y * 0.08) * 3.5);
+      sandCtx.lineTo(x, y + Math.sin((x / 512) * Math.PI * 2 + (row / 16) * Math.PI * 2) * 4.5);
     }
-    sandCtx.lineTo(512, y + 6);
-    sandCtx.lineTo(0, y + 6);
+    sandCtx.lineTo(512, y + 18);
+    sandCtx.lineTo(0, y + 18);
     sandCtx.closePath();
     sandCtx.fill();
   }
-  for (let i = 0; i < 3600; i++) {
-    const x = (i * 131) % 512;
-    const y = (i * 257) % 512;
+  // Fine sunlit quartz/mica sand grains
+  for (let i = 0; i < 4200; i++) {
+    const x = (i * 131 + ((i * 17) % 13)) % 512;
+    const y = (i * 257 + ((i * 23) % 19)) % 512;
     sandCtx.fillStyle =
-      i % 5 === 0
-        ? 'rgba(255, 246, 210, 0.34)'
+      i % 9 === 0
+        ? 'rgba(255, 248, 220, 0.34)'
         : i % 2 === 0
-          ? 'rgba(255, 232, 175, 0.18)'
-          : 'rgba(156, 98, 28, 0.16)';
-    sandCtx.fillRect(x, y, i % 7 === 0 ? 2.5 : 1.5, i % 7 === 0 ? 2.5 : 1.5);
+          ? 'rgba(255, 234, 180, 0.15)'
+          : 'rgba(154, 96, 26, 0.13)';
+    const sz = i % 11 === 0 ? 2.2 : 1.35;
+    sandCtx.fillRect(x, y, sz, sz);
   }
   const sandTex = makeColorTexture(sandC, maxAnisotropy, true);
-  sandTex.repeat.set(16, 16);
+  sandTex.repeat.set(10, 10);
   const sandNormalTex = makeDataTextureFromHeight(
     256,
     (u, v) =>
-      Math.sin((v * 5.0 + Math.sin(u * Math.PI * 2) * 0.12) * Math.PI * 2) * 0.48 +
-      Math.sin((u * 10.0 - v * 3.0) * Math.PI * 2) * 0.1 +
-      hashNoise(u * 48, v * 48) * 0.18,
-    2.1,
+      Math.sin((v * 3.0 + Math.sin(u * Math.PI * 2) * 0.14) * Math.PI * 2) * 0.34 +
+      Math.sin((u * 6.0 - v * 2.0) * Math.PI * 2) * 0.08 +
+      hashNoise(u * 48, v * 48) * 0.14,
+    1.55,
     maxAnisotropy,
     true,
   );
-  sandNormalTex.repeat.set(16, 16);
+  sandNormalTex.repeat.set(10, 10);
   const sandRoughTex = makeLinearRoughnessMap(
     128,
-    (u, v) => (hashNoise(u * 64, v * 64) > 0.94 ? 0.42 : 0.8 + hashNoise(u * 32, v * 32) * 0.14),
+    (u, v) => (hashNoise(u * 64, v * 64) > 0.93 ? 0.38 : 0.82 + hashNoise(u * 32, v * 32) * 0.12),
     maxAnisotropy,
     true,
   );
-  sandRoughTex.repeat.set(16, 16);
+  sandRoughTex.repeat.set(10, 10);
   textures.push(sandTex, sandNormalTex, sandRoughTex);
 
-  // 2. Plush Pixar Toy-Box Star Block (512px) with warm lacquer glow, carved shadow & soft specular highlights
+  // 2. Plush Pixar Toy-Story Maple Star Block (512px) with warm lacquer glow, carved shadow & sunlit edge highlights
   const [starC, starCtx] = makeCanvas(512, 512);
   const faceGrad = starCtx.createLinearGradient(0, 0, 512, 512);
-  faceGrad.addColorStop(0, '#F87D22');
-  faceGrad.addColorStop(0.55, '#EC6812');
-  faceGrad.addColorStop(1, '#D85509');
+  faceGrad.addColorStop(0, '#FF8C2A');
+  faceGrad.addColorStop(0.5, '#F06F14');
+  faceGrad.addColorStop(1, '#D85408');
   starCtx.fillStyle = faceGrad;
   starCtx.fillRect(0, 0, 512, 512);
 
-  for (let i = 0; i < 40; i++) {
-    starCtx.fillStyle = i % 2 === 0 ? 'rgba(255, 190, 108, 0.13)' : 'rgba(145, 44, 4, 0.11)';
-    starCtx.fillRect(0, i * 13, 512, 5);
+  // Organic curved hand-crafted wood grain waves
+  for (let i = 0; i < 44; i++) {
+    const gy = i * 12;
+    starCtx.strokeStyle = i % 2 === 0 ? 'rgba(255, 206, 130, 0.14)' : 'rgba(138, 42, 4, 0.12)';
+    starCtx.lineWidth = 4.5;
+    starCtx.beginPath();
+    starCtx.moveTo(0, gy);
+    starCtx.bezierCurveTo(170, gy + Math.sin(i * 0.5) * 6, 340, gy - Math.cos(i * 0.4) * 6, 512, gy);
+    starCtx.stroke();
   }
 
-  // Soft pillowed ambient occlusion vignette around block rim
-  const blockAo = starCtx.createRadialGradient(256, 256, 148, 256, 256, 360);
-  blockAo.addColorStop(0, 'rgba(255, 224, 166, 0.08)');
-  blockAo.addColorStop(0.7, 'rgba(0, 0, 0, 0)');
-  blockAo.addColorStop(1, 'rgba(90, 24, 2, 0.3)');
+  // Soft pillowed ambient occlusion vignette + warm sunlit center bloom
+  const blockAo = starCtx.createRadialGradient(240, 224, 96, 256, 256, 365);
+  blockAo.addColorStop(0, 'rgba(255, 236, 184, 0.16)');
+  blockAo.addColorStop(0.65, 'rgba(0, 0, 0, 0)');
+  blockAo.addColorStop(1, 'rgba(92, 24, 2, 0.34)');
   starCtx.fillStyle = blockAo;
   starCtx.fillRect(0, 0, 512, 512);
 
-  // Painted rounded outer toy frame
-  starCtx.strokeStyle = '#FFB454';
-  starCtx.lineWidth = 18;
+  // Painted rounded outer toy frame with sunlit top-left sheen
+  starCtx.strokeStyle = '#FFC062';
+  starCtx.lineWidth = 20;
   starCtx.lineJoin = 'round';
   starCtx.strokeRect(24, 24, 464, 464);
-  starCtx.strokeStyle = 'rgba(130, 40, 4, 0.32)';
+  starCtx.strokeStyle = 'rgba(255, 245, 214, 0.36)';
+  starCtx.lineWidth = 4;
+  starCtx.strokeRect(18, 18, 476, 476);
+  starCtx.strokeStyle = 'rgba(128, 38, 4, 0.36)';
   starCtx.lineWidth = 5;
-  starCtx.strokeRect(38, 38, 436, 436);
+  starCtx.strokeRect(40, 40, 432, 432);
 
   // Deep recessed bevel shadow under the carved cream star
   starCtx.save();
-  drawRoundedStar(starCtx, 256, 245, 136, 58);
-  starCtx.fillStyle = '#9C3304';
+  drawRoundedStar(starCtx, 256, 244, 140, 60);
+  starCtx.fillStyle = '#922E03';
   starCtx.lineJoin = 'round';
   starCtx.fill();
   starCtx.restore();
 
-  // Warm creamy buttercream star emblem with subtle top glossy crescent
+  // Warm creamy buttercream star emblem with satin top luster
   starCtx.save();
-  drawRoundedStar(starCtx, 256, 260, 128, 54);
-  const starFill = starCtx.createLinearGradient(0, 130, 0, 390);
-  starFill.addColorStop(0, '#FFFDF0');
-  starFill.addColorStop(0.6, '#FFF1BD');
-  starFill.addColorStop(1, '#F6D37C');
+  drawRoundedStar(starCtx, 256, 260, 130, 55);
+  const starFill = starCtx.createLinearGradient(0, 128, 0, 392);
+  starFill.addColorStop(0, '#FFFFF6');
+  starFill.addColorStop(0.55, '#FFF2C2');
+  starFill.addColorStop(1, '#F2C96B');
   starCtx.fillStyle = starFill;
   starCtx.lineJoin = 'round';
   starCtx.fill();
   starCtx.lineWidth = 7;
-  starCtx.strokeStyle = '#C9540F';
+  starCtx.strokeStyle = '#C44F0C';
   starCtx.stroke();
   starCtx.restore();
   const starFaceTex = makeColorTexture(starC, maxAnisotropy);
@@ -426,11 +458,11 @@ export function createBeachMaterials(maxAnisotropy: number): BeachMaterialLibrar
   const platBlueTex = makeStripeTex('#1A5BC2', '#FFF6E3');
 
   const [deckC, deckCtx] = makeCanvas(512, 512);
-  deckCtx.fillStyle = '#F7E3BA';
+  deckCtx.fillStyle = '#E8C892';
   deckCtx.fillRect(0, 0, 512, 512);
   for (let row = 0; row < 8; row++) {
     const y = row * 64;
-    deckCtx.fillStyle = row % 2 === 0 ? 'rgba(226, 182, 112, 0.24)' : 'rgba(255, 248, 228, 0.34)';
+    deckCtx.fillStyle = row % 2 === 0 ? 'rgba(204, 156, 86, 0.28)' : 'rgba(246, 226, 184, 0.34)';
     deckCtx.fillRect(0, y, 512, 60);
     deckCtx.fillStyle = 'rgba(155, 102, 42, 0.32)';
     deckCtx.fillRect(0, y + 60, 512, 4);
@@ -625,47 +657,47 @@ export function createBeachMaterials(maxAnisotropy: number): BeachMaterialLibrar
 
   const cannonBlue = track(
     new THREE.MeshPhysicalMaterial({
-      color: 0x1654c8,
+      color: 0x1450c2,
       normalMap: cannonNormalTex,
-      normalScale: new THREE.Vector2(0.12, 0.12),
-      roughness: 0.14,
+      normalScale: new THREE.Vector2(0.11, 0.11),
+      roughness: 0.17,
       metalness: 0.16,
-      clearcoat: 1.0,
-      clearcoatRoughness: 0.03,
-      sheen: 0.48,
+      clearcoat: 0.88,
+      clearcoatRoughness: 0.06,
+      sheen: 0.22,
       sheenColor: new THREE.Color(0x70b8ff),
-      sheenRoughness: 0.3,
-      envMapIntensity: 1.55,
+      sheenRoughness: 0.34,
+      envMapIntensity: 0.96,
     }),
   );
 
   const goldMetal = track(
     new THREE.MeshPhysicalMaterial({
-      color: 0xf7c346,
+      color: 0xf4bd3f,
       normalMap: metalNormalTex,
-      normalScale: new THREE.Vector2(0.18, 0.18),
-      roughness: 0.16,
+      normalScale: new THREE.Vector2(0.16, 0.16),
+      roughness: 0.2,
       roughnessMap: brushedMetalRoughTex,
-      metalness: 0.94,
+      metalness: 0.8,
       anisotropy: 0.85,
-      clearcoat: 0.42,
-      clearcoatRoughness: 0.09,
-      envMapIntensity: 1.45,
+      clearcoat: 0.45,
+      clearcoatRoughness: 0.1,
+      envMapIntensity: 1.1,
     }),
   );
 
   const silverMetal = track(
     new THREE.MeshPhysicalMaterial({
-      color: 0xeaf0f7,
+      color: 0xe4ebf5,
       normalMap: metalNormalTex,
-      normalScale: new THREE.Vector2(0.16, 0.16),
-      roughness: 0.15,
+      normalScale: new THREE.Vector2(0.15, 0.15),
+      roughness: 0.2,
       roughnessMap: brushedMetalRoughTex,
-      metalness: 0.94,
-      anisotropy: 0.85,
-      clearcoat: 0.4,
+      metalness: 0.82,
+      anisotropy: 0.82,
+      clearcoat: 0.38,
       clearcoatRoughness: 0.1,
-      envMapIntensity: 1.4,
+      envMapIntensity: 1.04,
     }),
   );
 
@@ -673,28 +705,32 @@ export function createBeachMaterials(maxAnisotropy: number): BeachMaterialLibrar
     new THREE.MeshPhysicalMaterial({
       color: 0xffffff,
       map: ballTex,
-      roughness: 0.05,
+      roughness: 0.08,
       metalness: 0.14,
-      clearcoat: 1.0,
-      clearcoatRoughness: 0.02,
-      ior: 1.56,
-      sheen: 0.25,
+      clearcoat: 0.92,
+      clearcoatRoughness: 0.04,
+      ior: 1.54,
+      sheen: 0.14,
       sheenColor: new THREE.Color(0xffffff),
-      iridescence: 0.22,
-      iridescenceIOR: 1.35,
-      envMapIntensity: 1.6,
+      iridescence: 0.2,
+      iridescenceIOR: 1.36,
+      envMapIntensity: 1.08,
     }),
   );
 
   const shellPearl = track(
     new THREE.MeshPhysicalMaterial({
-      color: 0xfbe9da,
-      roughness: 0.22,
-      metalness: 0.04,
-      iridescence: 0.52,
-      iridescenceIOR: 1.35,
-      clearcoat: 0.68,
-      clearcoatRoughness: 0.12,
+      color: 0xf4d6c0,
+      roughness: 0.3,
+      metalness: 0.03,
+      iridescence: 0.38,
+      iridescenceIOR: 1.36,
+      clearcoat: 0.52,
+      clearcoatRoughness: 0.16,
+      sheen: 0.32,
+      sheenColor: new THREE.Color(0xffd4c2),
+      sheenRoughness: 0.4,
+      envMapIntensity: 0.56,
     }),
   );
 
@@ -708,12 +744,16 @@ export function createBeachMaterials(maxAnisotropy: number): BeachMaterialLibrar
         color: 0xffffff,
         map: starFaceTex,
         normalMap: starFaceNormal,
-        normalScale: new THREE.Vector2(0.75, 0.75),
-        roughness: 0.9,
+        normalScale: new THREE.Vector2(0.82, 0.82),
+        roughness: 0.88,
         roughnessMap: starFaceRough,
-        metalness: 0.03,
-        clearcoat: 0.32,
-        clearcoatRoughness: 0.24,
+        metalness: 0.02,
+        clearcoat: 0.28,
+        clearcoatRoughness: 0.28,
+        sheen: 0.16,
+        sheenColor: new THREE.Color(0xffc878),
+        sheenRoughness: 0.46,
+        envMapIntensity: 0.48,
       }),
     ),
     starBlockSide: track(
@@ -721,11 +761,15 @@ export function createBeachMaterials(maxAnisotropy: number): BeachMaterialLibrar
         color: 0xffffff,
         map: starSideTex,
         normalMap: woodNormalTex,
-        normalScale: new THREE.Vector2(0.38, 0.38),
-        roughness: 0.42,
-        metalness: 0.03,
-        clearcoat: 0.26,
-        clearcoatRoughness: 0.28,
+        normalScale: new THREE.Vector2(0.4, 0.4),
+        roughness: 0.46,
+        metalness: 0.02,
+        clearcoat: 0.24,
+        clearcoatRoughness: 0.3,
+        sheen: 0.16,
+        sheenColor: new THREE.Color(0xffc878),
+        sheenRoughness: 0.48,
+        envMapIntensity: 0.48,
       }),
     ),
     tinCanRed: track(
@@ -733,13 +777,13 @@ export function createBeachMaterials(maxAnisotropy: number): BeachMaterialLibrar
         color: 0xffffff,
         map: canRedTex,
         normalMap: canNormalTex,
-        normalScale: new THREE.Vector2(0.48, 0.48),
-        roughness: 0.95,
+        normalScale: new THREE.Vector2(0.5, 0.5),
+        roughness: 0.92,
         roughnessMap: canRoughTex,
-        metalness: 0.36,
-        clearcoat: 0.55,
-        clearcoatRoughness: 0.14,
-        envMapIntensity: 1.2,
+        metalness: 0.42,
+        clearcoat: 0.72,
+        clearcoatRoughness: 0.11,
+        envMapIntensity: 1.15,
       }),
     ),
     tinCanTeal: track(
@@ -747,13 +791,13 @@ export function createBeachMaterials(maxAnisotropy: number): BeachMaterialLibrar
         color: 0xffffff,
         map: canTealTex,
         normalMap: canNormalTex,
-        normalScale: new THREE.Vector2(0.48, 0.48),
-        roughness: 0.95,
+        normalScale: new THREE.Vector2(0.5, 0.5),
+        roughness: 0.92,
         roughnessMap: canRoughTex,
-        metalness: 0.36,
-        clearcoat: 0.55,
-        clearcoatRoughness: 0.14,
-        envMapIntensity: 1.2,
+        metalness: 0.42,
+        clearcoat: 0.72,
+        clearcoatRoughness: 0.11,
+        envMapIntensity: 1.15,
       }),
     ),
     woodTimber: track(
@@ -761,11 +805,14 @@ export function createBeachMaterials(maxAnisotropy: number): BeachMaterialLibrar
         color: 0xffffff,
         map: woodTex,
         normalMap: woodNormalTex,
-        normalScale: new THREE.Vector2(0.45, 0.45),
-        roughness: 0.58,
+        normalScale: new THREE.Vector2(0.46, 0.46),
+        roughness: 0.54,
         metalness: 0.02,
-        clearcoat: 0.12,
-        clearcoatRoughness: 0.42,
+        clearcoat: 0.18,
+        clearcoatRoughness: 0.36,
+        sheen: 0.14,
+        sheenColor: new THREE.Color(0xf6c98e),
+        sheenRoughness: 0.52,
       }),
     ),
     coneRed: track(
@@ -773,12 +820,14 @@ export function createBeachMaterials(maxAnisotropy: number): BeachMaterialLibrar
         color: 0xffffff,
         map: coneRedTex,
         normalMap: coneNormalTex,
-        normalScale: new THREE.Vector2(0.42, 0.42),
-        roughness: 0.95,
+        normalScale: new THREE.Vector2(0.44, 0.44),
+        roughness: 0.92,
         roughnessMap: coneRoughTex,
-        metalness: 0.08,
-        clearcoat: 0.42,
-        clearcoatRoughness: 0.18,
+        metalness: 0.1,
+        clearcoat: 0.56,
+        clearcoatRoughness: 0.14,
+        sheen: 0.16,
+        sheenColor: new THREE.Color(0xffb8a6),
       }),
     ),
     coneGold: track(
@@ -786,12 +835,14 @@ export function createBeachMaterials(maxAnisotropy: number): BeachMaterialLibrar
         color: 0xffffff,
         map: coneGoldTex,
         normalMap: coneNormalTex,
-        normalScale: new THREE.Vector2(0.42, 0.42),
-        roughness: 0.95,
+        normalScale: new THREE.Vector2(0.44, 0.44),
+        roughness: 0.92,
         roughnessMap: coneRoughTex,
-        metalness: 0.08,
-        clearcoat: 0.42,
-        clearcoatRoughness: 0.18,
+        metalness: 0.12,
+        clearcoat: 0.58,
+        clearcoatRoughness: 0.14,
+        sheen: 0.16,
+        sheenColor: new THREE.Color(0xffe5a8),
       }),
     ),
     platformRed: track(
@@ -820,8 +871,9 @@ export function createBeachMaterials(maxAnisotropy: number): BeachMaterialLibrar
         map: deckTex,
         normalMap: woodNormalTex,
         normalScale: new THREE.Vector2(0.28, 0.28),
-        roughness: 0.54,
+        roughness: 0.62,
         metalness: 0.02,
+        envMapIntensity: 0.36,
       }),
     ),
     sandMatte: track(
@@ -833,6 +885,7 @@ export function createBeachMaterials(maxAnisotropy: number): BeachMaterialLibrar
         roughness: 0.96,
         roughnessMap: sandRoughTex,
         metalness: 0.0,
+        envMapIntensity: 0.28,
       }),
     ),
     shellPearl,
@@ -844,6 +897,7 @@ export function createBeachMaterials(maxAnisotropy: number): BeachMaterialLibrar
         normalScale: new THREE.Vector2(0.58, 0.58),
         roughness: 0.84,
         metalness: 0.02,
+        envMapIntensity: 0.35,
       }),
     ),
     palmFrond: track(
@@ -852,8 +906,9 @@ export function createBeachMaterials(maxAnisotropy: number): BeachMaterialLibrar
         map: frondTex,
         normalMap: frondNormalTex,
         normalScale: new THREE.Vector2(0.4, 0.4),
-        roughness: 0.52,
+        roughness: 0.58,
         metalness: 0.02,
+        envMapIntensity: 0.4,
         side: THREE.DoubleSide,
       }),
     ),
@@ -898,13 +953,13 @@ export function createBeachMaterials(maxAnisotropy: number): BeachMaterialLibrar
     applyQualityProfile: (quality: GraphicsQuality) => {
       const isUltra = quality === 'ultra';
       const isHigh = quality === 'high' || isUltra;
-      cannonBlue.envMapIntensity = isUltra ? 1.85 : isHigh ? 1.6 : 1.4;
-      cannonBlue.clearcoatRoughness = isUltra ? 0.02 : 0.04;
-      goldMetal.envMapIntensity = isUltra ? 1.8 : isHigh ? 1.5 : 1.3;
-      silverMetal.envMapIntensity = isUltra ? 1.75 : isHigh ? 1.45 : 1.25;
-      cannonBall.envMapIntensity = isUltra ? 1.92 : isHigh ? 1.65 : 1.45;
-      cannonBall.iridescence = isUltra ? 0.36 : isHigh ? 0.24 : 0.14;
-      shellPearl.iridescence = isUltra ? 0.72 : 0.52;
+      cannonBlue.envMapIntensity = isUltra ? 1.08 : isHigh ? 0.98 : 0.88;
+      cannonBlue.clearcoatRoughness = isUltra ? 0.06 : 0.08;
+      goldMetal.envMapIntensity = isUltra ? 1.24 : isHigh ? 1.12 : 1.02;
+      silverMetal.envMapIntensity = isUltra ? 1.18 : isHigh ? 1.08 : 0.98;
+      cannonBall.envMapIntensity = isUltra ? 1.22 : isHigh ? 1.12 : 1.0;
+      cannonBall.iridescence = isUltra ? 0.24 : isHigh ? 0.18 : 0.12;
+      shellPearl.iridescence = isUltra ? 0.42 : 0.32;
     },
     dispose: () => {
       textures.forEach((t) => t.dispose());

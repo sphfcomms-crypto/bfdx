@@ -1,11 +1,30 @@
 import React, { useState } from 'react';
-import { Check, Copy, Download, Merge, UserCheck, X } from 'lucide-react';
+import {
+  Check,
+  Cloud,
+  Copy,
+  Download,
+  LogIn,
+  LogOut,
+  Merge,
+  RefreshCw,
+  UserCheck,
+  X,
+} from 'lucide-react';
+import type { User } from 'firebase/auth';
 import type { PlayerProgress } from '../data/types';
 import { mergeProgressSnapshots } from '../data/progress';
+import { sanitizeDisplayName, sanitizeHandle } from '../services/cloudSync';
 
 interface AccountSyncModalProps {
   progress: PlayerProgress;
   totalStages: number;
+  cloudUser: User | null;
+  cloudSyncing: boolean;
+  cloudError: string | null;
+  onGoogleSignIn: () => Promise<void>;
+  onGoogleSignOut: () => Promise<void>;
+  onSyncNow: () => Promise<void>;
   onUpdateProgress: (next: PlayerProgress) => void;
   onClose: () => void;
 }
@@ -13,6 +32,12 @@ interface AccountSyncModalProps {
 export function AccountSyncModal({
   progress,
   totalStages,
+  cloudUser,
+  cloudSyncing,
+  cloudError,
+  onGoogleSignIn,
+  onGoogleSignOut,
+  onSyncNow,
   onUpdateProgress,
   onClose,
 }: AccountSyncModalProps) {
@@ -33,12 +58,19 @@ export function AccountSyncModal({
   const clearedCount = Object.values(progress.records).filter((r) => r.cleared).length;
   const totalStars = Object.values(progress.records).reduce((acc, r) => acc + r.stars, 0);
 
-  const handleLinkProfile = (e: React.FormEvent) => {
+  const handleSaveProfile = (e: React.FormEvent) => {
     e.preventDefault();
     const trimmedName = displayName.trim();
     const trimmedHandle = handle.trim().replace(/^@/, '');
     if (!trimmedName || !trimmedHandle) {
-      setProfileError('Enter both a display name and handle to link your profile.');
+      setProfileError('Enter both a display name and handle to update your profile.');
+      setProfileMessage(null);
+      return;
+    }
+    const cleanName = sanitizeDisplayName(trimmedName);
+    const cleanHandle = sanitizeHandle(trimmedHandle, '');
+    if (!cleanHandle) {
+      setProfileError('Handle can only use letters, numbers, dashes, or underscores.');
       setProfileMessage(null);
       return;
     }
@@ -47,15 +79,17 @@ export function AccountSyncModal({
     onUpdateProgress({
       ...progress,
       profile: {
-        mode: 'linked',
-        displayName: trimmedName,
-        handle: trimmedHandle,
+        mode: cloudUser ? 'linked' : progress.profile.mode,
+        displayName: cleanName,
+        handle: cleanHandle,
         linkedAt: progress.profile.linkedAt ?? now,
-        lastSyncedAt: now,
+        lastSyncedAt: cloudUser ? now : progress.profile.lastSyncedAt,
       },
     });
     setProfileMessage(
-      `Linked as ${trimmedName} (@${trimmedHandle}). Unlocked stacks, stars, and best shots stay synced across APK and web.`,
+      cloudUser
+        ? `Saved ${cleanName} (@${cleanHandle}) to your linked cloud profile.`
+        : `Saved local player card as ${cleanName} (@${cleanHandle}). Sign in with Google above to sync across APK and web.`,
     );
   };
 
@@ -106,18 +140,25 @@ export function AccountSyncModal({
     }
   };
 
+  const lastSyncLabel = progress.profile.lastSyncedAt
+    ? new Date(progress.profile.lastSyncedAt).toLocaleTimeString([], {
+        hour: '2-digit',
+        minute: '2-digit',
+      })
+    : null;
+
   return (
     <div
-      className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-[#071936]/80"
+      className="fixed inset-0 z-50 flex items-center justify-center p-0 sm:p-4 bg-[#071936]/80"
       role="dialog"
       aria-modal="true"
       aria-labelledby="account-sync-heading"
     >
-      <div className="animate-modal-enter pixar-plaque w-full max-w-xl max-h-[90vh] overflow-y-auto cabinet-scroll rounded-2xl bg-[#0F3978] border-2 border-[#F5BA3B] p-6 text-white">
+      <div className="animate-modal-enter pixar-plaque w-full h-full sm:h-auto sm:max-w-xl sm:max-h-[90dvh] overflow-y-auto cabinet-scroll rounded-none sm:rounded-2xl bg-[#0F3978] border-0 sm:border-2 border-[#F5BA3B] p-4 sm:p-6 safe-top-pad safe-bottom-pad text-white">
         <div className="flex items-start justify-between gap-4">
-          <div>
-            <div className="text-xs text-[#C6DFFB] flex items-center gap-2">
-              <span>{progress.profile.mode === 'linked' ? 'Linked Account' : 'Guest Play'}</span>
+          <div className="min-w-0">
+            <div className="text-xs text-[#C6DFFB] flex flex-wrap items-center gap-x-2 gap-y-0.5">
+              <span>{cloudUser ? 'Cloud Account Linked' : 'Guest Play (Device Save)'}</span>
               <span aria-hidden="true">·</span>
               <span className="font-mono-tabular">
                 {clearedCount}/{totalStages} Cleared
@@ -127,9 +168,9 @@ export function AccountSyncModal({
             </div>
             <h2
               id="account-sync-heading"
-              className="font-display text-2xl font-bold text-white mt-0.5"
+              className="font-display text-xl sm:text-2xl font-bold text-white mt-0.5"
             >
-              Account &amp; Offline Save Sync
+              Cloud Progress &amp; Offline Sync
             </h2>
           </div>
 
@@ -137,18 +178,75 @@ export function AccountSyncModal({
             type="button"
             onClick={onClose}
             aria-label="Close account sync"
-            className="pixar-btn-blue w-9 h-9 rounded-xl flex items-center justify-center bg-[#164A9E] hover:bg-[#1E5BBF] border border-[#F5BA3B]/45 text-white cursor-pointer"
+            className="pixar-btn-blue w-11 h-11 min-w-[44px] min-h-[44px] rounded-xl flex items-center justify-center bg-[#164A9E] hover:bg-[#1E5BBF] border border-[#F5BA3B]/45 text-white cursor-pointer shrink-0"
           >
-            <X className="w-4 h-4" />
+            <X className="w-5 h-5" />
           </button>
         </div>
 
         <p className="mt-2 text-xs sm:text-sm text-[#D9EAFF] leading-relaxed">
-          Guest progress saves immediately on this device. Link an account and export or merge save bundles to carry unlocked levels, highest stars, and best shot counts between Android APK and web.
+          Play immediately as a guest with automatic device saves. Sign in with Google to sync unlocked levels, highest stars, and best shot counts across Android APK and web.
         </p>
 
-        <form onSubmit={handleLinkProfile} className="mt-5 space-y-3 border-t border-[#F5BA3B]/25 pt-4">
-          <h3 className="text-sm font-bold text-white">Player Profile</h3>
+        {/* Cloud Account Section */}
+        <div className="mt-4 rounded-xl bg-[#0A2552] border border-[#F5BA3B]/35 p-4 space-y-3">
+          <div className="flex flex-wrap items-center justify-between gap-2">
+            <div className="flex items-center gap-2 min-w-0">
+              <Cloud className="w-4 h-4 text-[#FFD45E] shrink-0" />
+              <span className="text-sm font-bold text-white truncate">
+                {cloudUser
+                  ? `${progress.profile.displayName} (@${progress.profile.handle})`
+                  : 'Not Signed In (Guest Mode)'}
+              </span>
+            </div>
+            {cloudUser && lastSyncLabel && (
+              <span className="text-[11px] font-mono-tabular text-[#9EF0D6]">
+                Synced {lastSyncLabel}
+              </span>
+            )}
+          </div>
+
+          {cloudError && <p className="text-xs text-[#FF9D8D]">{cloudError}</p>}
+
+          <div className="flex flex-wrap items-center gap-2">
+            {!cloudUser ? (
+              <button
+                type="button"
+                disabled={cloudSyncing}
+                onClick={() => void onGoogleSignIn()}
+                className="pixar-btn-gold w-full sm:w-auto min-h-[44px] inline-flex items-center justify-center gap-2 px-4 py-2 rounded-xl bg-[#F5BA3B] hover:bg-[#FFCA54] disabled:opacity-60 text-[#0B2347] text-xs sm:text-sm font-bold cursor-pointer"
+              >
+                <LogIn className="w-4 h-4" />
+                {cloudSyncing ? 'Connecting...' : 'Sign in with Google'}
+              </button>
+            ) : (
+              <>
+                <button
+                  type="button"
+                  disabled={cloudSyncing}
+                  onClick={() => void onSyncNow()}
+                  className="pixar-btn-gold min-h-[42px] inline-flex items-center justify-center gap-2 px-4 py-2 rounded-xl bg-[#F5BA3B] hover:bg-[#FFCA54] disabled:opacity-60 text-[#0B2347] text-xs sm:text-sm font-bold cursor-pointer"
+                >
+                  <RefreshCw className={`w-4 h-4 ${cloudSyncing ? 'animate-spin' : ''}`} />
+                  {cloudSyncing ? 'Syncing...' : 'Sync Cloud Now'}
+                </button>
+                <button
+                  type="button"
+                  disabled={cloudSyncing}
+                  onClick={() => void onGoogleSignOut()}
+                  className="pixar-btn-blue min-h-[42px] inline-flex items-center justify-center gap-2 px-3.5 py-2 rounded-xl bg-[#164A9E] hover:bg-[#1E5BBF] border border-[#F5BA3B]/45 text-xs sm:text-sm font-semibold text-white cursor-pointer"
+                >
+                  <LogOut className="w-4 h-4" />
+                  Sign Out
+                </button>
+              </>
+            )}
+          </div>
+        </div>
+
+        {/* Display Name & Handle */}
+        <form onSubmit={handleSaveProfile} className="mt-5 space-y-3 border-t border-[#F5BA3B]/25 pt-4">
+          <h3 className="text-sm font-bold text-white">Player Card</h3>
           <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
             <div>
               <label htmlFor="profile-name" className="block text-xs text-[#C6DFFB] mb-1">
@@ -157,10 +255,11 @@ export function AccountSyncModal({
               <input
                 id="profile-name"
                 type="text"
+                maxLength={48}
                 value={displayName}
                 onChange={(e) => setDisplayName(e.target.value)}
                 placeholder="e.g. Maya Sun"
-                className="w-full rounded-xl bg-[#0A2552] border border-[#F5BA3B]/35 px-3 py-2 text-sm text-white placeholder:text-[#6E8EC0] focus:outline-none focus:border-[#F5BA3B]"
+                className="w-full rounded-xl bg-[#0A2552] border border-[#F5BA3B]/35 px-3 py-2.5 text-base sm:text-sm text-white placeholder:text-[#6E8EC0] focus:outline-none focus:border-[#F5BA3B]"
               />
             </div>
             <div>
@@ -170,10 +269,11 @@ export function AccountSyncModal({
               <input
                 id="profile-handle"
                 type="text"
+                maxLength={32}
                 value={handle}
                 onChange={(e) => setHandle(e.target.value)}
                 placeholder="e.g. mayasun"
-                className="w-full rounded-xl bg-[#0A2552] border border-[#F5BA3B]/35 px-3 py-2 text-sm text-white placeholder:text-[#6E8EC0] focus:outline-none focus:border-[#F5BA3B]"
+                className="w-full rounded-xl bg-[#0A2552] border border-[#F5BA3B]/35 px-3 py-2.5 text-base sm:text-sm text-white placeholder:text-[#6E8EC0] focus:outline-none focus:border-[#F5BA3B]"
               />
             </div>
           </div>
@@ -183,21 +283,22 @@ export function AccountSyncModal({
 
           <button
             type="submit"
-            className="pixar-btn-gold inline-flex items-center gap-2 px-4 py-2 rounded-xl bg-[#F5BA3B] hover:bg-[#FFCA54] text-[#0B2347] text-xs sm:text-sm font-bold cursor-pointer"
+            className="pixar-btn-blue w-full sm:w-auto min-h-[44px] inline-flex items-center justify-center gap-2 px-4 py-2 rounded-xl bg-[#164A9E] hover:bg-[#1E5BBF] border border-[#F5BA3B]/55 text-xs sm:text-sm font-bold text-white cursor-pointer"
           >
-            <UserCheck className="w-4 h-4" />
-            {progress.profile.mode === 'linked' ? 'Update Linked Account' : 'Link Account'}
+            <UserCheck className="w-4 h-4 text-[#FFD45E]" />
+            Save Player Card
           </button>
         </form>
 
+        {/* Offline Bundle Fallback */}
         <div className="mt-6 space-y-3 border-t border-[#F5BA3B]/25 pt-4">
           <div className="flex flex-wrap items-center justify-between gap-2">
-            <h3 className="text-sm font-bold text-white">Offline Reconnect Bundle</h3>
+            <h3 className="text-sm font-bold text-white">Offline Transfer Bundle</h3>
             <div className="flex items-center gap-2">
               <button
                 type="button"
                 onClick={handleCopyBundle}
-                className="pixar-btn-blue inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-[#164A9E] hover:bg-[#1E5BBF] border border-[#F5BA3B]/45 text-xs font-semibold text-white cursor-pointer"
+                className="pixar-btn-blue min-h-[40px] inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-[#164A9E] hover:bg-[#1E5BBF] border border-[#F5BA3B]/45 text-xs font-semibold text-white cursor-pointer"
               >
                 {copied ? <Check className="w-3.5 h-3.5 text-[#9EF0D6]" /> : <Copy className="w-3.5 h-3.5" />}
                 {copied ? 'Copied' : 'Copy JSON'}
@@ -205,7 +306,7 @@ export function AccountSyncModal({
               <button
                 type="button"
                 onClick={handleDownloadBundle}
-                className="pixar-btn-blue inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-[#164A9E] hover:bg-[#1E5BBF] border border-[#F5BA3B]/45 text-xs font-semibold text-white cursor-pointer"
+                className="pixar-btn-blue min-h-[40px] inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-[#164A9E] hover:bg-[#1E5BBF] border border-[#F5BA3B]/45 text-xs font-semibold text-white cursor-pointer"
               >
                 <Download className="w-3.5 h-3.5" />
                 Download
@@ -219,11 +320,11 @@ export function AccountSyncModal({
             </label>
             <textarea
               id="merge-save-json"
-              rows={4}
+              rows={3}
               value={importText}
               onChange={(e) => setImportText(e.target.value)}
-              placeholder='{"version":1,"records":{"lvl-01-opening-wall":{"stageId":"lvl-01-opening-wall","cleared":true,"stars":3,"bestShots":1,...}}}'
-              className="w-full rounded-xl bg-[#0A2552] border border-[#F5BA3B]/35 p-3 text-xs font-mono-tabular text-white placeholder:text-[#5B7CB0] focus:outline-none focus:border-[#F5BA3B]"
+              placeholder='{"version":1,"records":{"lvl-01-opening-wall":{"stageId":"lvl-01-opening-wall","cleared":true,"stars":3,"bestShots":1}}}'
+              className="w-full rounded-xl bg-[#0A2552] border border-[#F5BA3B]/35 p-3 text-base sm:text-xs font-mono-tabular text-white placeholder:text-[#5B7CB0] focus:outline-none focus:border-[#F5BA3B]"
             />
           </div>
 
@@ -233,7 +334,7 @@ export function AccountSyncModal({
           <button
             type="button"
             onClick={handleMergeOfflineBundle}
-            className="pixar-btn-blue inline-flex items-center gap-2 px-4 py-2 rounded-xl bg-[#164A9E] hover:bg-[#1E5BBF] border border-[#F5BA3B]/55 text-xs sm:text-sm font-semibold text-[#FFD45E] cursor-pointer"
+            className="pixar-btn-blue w-full sm:w-auto min-h-[44px] inline-flex items-center justify-center gap-2 px-4 py-2 rounded-xl bg-[#164A9E] hover:bg-[#1E5BBF] border border-[#F5BA3B]/55 text-xs sm:text-sm font-semibold text-[#FFD45E] cursor-pointer"
           >
             <Merge className="w-4 h-4" />
             Merge Offline Save

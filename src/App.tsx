@@ -1,5 +1,16 @@
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
-import type { CampaignState, PlayerProgress, StarBreakdown } from './data/types';
+import { onAuthStateChanged, type User } from 'firebase/auth';
+import { auth } from './firebase';
+import {
+  loadPublishedCampaignFromCloud,
+  publishChapterToCloud,
+  publishStageToCloud,
+  pushProgressToCloud,
+  signInWithGoogle,
+  signOutCloud,
+  syncProgressWithCloud,
+} from './services/cloudSync';
+import type { CampaignState, ChapterDef, PlayerProgress, StageDef, StarBreakdown } from './data/types';
 import {
   evaluateRunStars,
   getOrderedStages,
@@ -29,6 +40,17 @@ import { CabinetGallery } from './components/CabinetGallery';
 import { AccountSyncModal } from './components/AccountSyncModal';
 import { CreatorDashboard } from './components/CreatorDashboard';
 import { ArcadeStoreModal } from './components/ArcadeStoreModal';
+import { VisionControllerDock } from './components/VisionControllerDock';
+import {
+  MediaPipeVisionController,
+  type VisionRuntimeSnapshot,
+} from './vision/mediapipeController';
+import type {
+  VisionActionEvent,
+  VisionControlMode,
+  VisionDecision,
+} from './vision/visionDecisionEngine';
+import type { MindSensitivityProfile } from './vision/kalmanGazeTracker';
 
 type ScreenMode = 'title' | 'playing' | 'paused' | 'gameover';
 type OverlayPanel = 'none' | 'gallery' | 'store' | 'account' | 'creator';
@@ -36,6 +58,11 @@ type OverlayPanel = 'none' | 'gallery' | 'store' | 'account' | 'creator';
 export default function App() {
   const [campaign, setCampaign] = useState<CampaignState>(() => loadCampaignFromStorage());
   const [progress, setProgress] = useState<PlayerProgress>(() => loadProgressFromStorage());
+
+  const [cloudUser, setCloudUser] = useState<User | null>(null);
+  const [authReady, setAuthReady] = useState(false);
+  const [cloudSyncing, setCloudSyncing] = useState(false);
+  const [cloudError, setCloudError] = useState<string | null>(null);
 
   const orderedStages = useMemo(() => getOrderedStages(campaign), [campaign]);
   const [activeStageId, setActiveStageId] = useState<string>(() => orderedStages[0].id);
@@ -77,6 +104,23 @@ export default function App() {
 
   const [comboBanner, setComboBanner] = useState<{ count: number; id: number } | null>(null);
   const comboTimerRef = useRef<number | null>(null);
+  const [aimInCancelZone, setAimInCancelZone] = useState(false);
+
+  // MediaPipe Tasks Vision Controller state (Mind Sync + Hand + Face Expressions + Body Pose)
+  const [visionEnabled, setVisionEnabled] = useState(false);
+  const [visionSnapshot, setVisionSnapshot] = useState<VisionRuntimeSnapshot>({
+    status: 'idle',
+    mode: 'mind',
+    mindProfile: 'pro',
+    delegate: 'GPU',
+    fps: 0,
+    inferenceMs: 0,
+    errorMessage: null,
+    decision: null,
+  });
+  const [visionToast, setVisionToast] = useState<{ label: string; id: number } | null>(null);
+  const visionControllerRef = useRef<MediaPipeVisionController | null>(null);
+  const visionToastTimerRef = useRef<number | null>(null);
 
   const [lastOutcome, setLastOutcome] = useState<{
     snapshot: SimHudSnapshot;
@@ -86,6 +130,7 @@ export default function App() {
 
   const canvasMountRef = useRef<HTMLDivElement | null>(null);
   const controllerRef = useRef<BellglassStageController | null>(null);
+  const cloudPushTimerRef = useRef<number | null>(null);
 
   const activeStageRef = useRef(activeStage);
   activeStageRef.current = activeStage;
@@ -95,6 +140,12 @@ export default function App() {
   progressRef.current = progress;
   const modeRef = useRef(mode);
   modeRef.current = mode;
+  const overlayRef = useRef(overlay);
+  overlayRef.current = overlay;
+  const lastOutcomeRef = useRef(lastOutcome);
+  lastOutcomeRef.current = lastOutcome;
+  const cloudUserRef = useRef(cloudUser);
+  cloudUserRef.current = cloudUser;
 
   useEffect(() => {
     soundEngine.setMuted(progress.settings.muted);
@@ -104,14 +155,149 @@ export default function App() {
     document.body.dataset.state = mode;
   }, [mode]);
 
-  const handlePersistProgress = useCallback((next: PlayerProgress) => {
-    setProgress(next);
-    saveProgressToStorage(next);
+  const scheduleCloudPush = useCallback((next: PlayerProgress) => {
+    const user = cloudUserRef.current;
+    if (!user) return;
+    if (cloudPushTimerRef.current) {
+      window.clearTimeout(cloudPushTimerRef.current);
+    }
+    cloudPushTimerRef.current = window.setTimeout(() => {
+      void pushProgressToCloud(user, next).catch((err) => {
+        console.error('Deferred cloud sync failed:', err);
+      });
+    }, 1100);
   }, []);
+
+  const handlePersistProgress = useCallback(
+    (next: PlayerProgress) => {
+      setProgress(next);
+      saveProgressToStorage(next);
+      scheduleCloudPush(next);
+    },
+    [scheduleCloudPush],
+  );
 
   const handlePersistCampaign = useCallback((next: CampaignState) => {
     setCampaign(next);
     saveCampaignToStorage(next);
+  }, []);
+
+  // Auth readiness gate + cloud progress merge on sign-in
+  useEffect(() => {
+    const unsub = onAuthStateChanged(auth, (user) => {
+      setCloudUser(user);
+      setAuthReady(true);
+      if (user) {
+        setCloudSyncing(true);
+        setCloudError(null);
+        void syncProgressWithCloud(user, progressRef.current)
+          .then((merged) => {
+            setProgress(merged);
+            saveProgressToStorage(merged);
+          })
+          .catch((err) => {
+            setCloudError(
+              err instanceof Error ? err.message : 'Unable to sync cloud progress right now.',
+            );
+          })
+          .finally(() => {
+            setCloudSyncing(false);
+          });
+      }
+    });
+    return () => {
+      unsub();
+      if (cloudPushTimerRef.current) {
+        window.clearTimeout(cloudPushTimerRef.current);
+      }
+    };
+  }, []);
+
+  // Load published levels from shared Firestore Level Database once on boot
+  useEffect(() => {
+    if (!authReady) return;
+    let active = true;
+    void loadPublishedCampaignFromCloud(campaignRef.current)
+      .then(({ campaign: merged, cloudStageCount }) => {
+        if (!active || cloudStageCount === 0) return;
+        setCampaign(merged);
+        saveCampaignToStorage(merged);
+      })
+      .catch((err) => {
+        console.error('Could not load cloud level catalog:', err);
+      });
+    return () => {
+      active = false;
+    };
+  }, [authReady]);
+
+  const handleGoogleSignIn = useCallback(async () => {
+    setCloudSyncing(true);
+    setCloudError(null);
+    try {
+      await signInWithGoogle();
+    } catch (err) {
+      setCloudError(err instanceof Error ? err.message : 'Google sign-in was cancelled.');
+    } finally {
+      setCloudSyncing(false);
+    }
+  }, []);
+
+  const handleGoogleSignOut = useCallback(async () => {
+    setCloudSyncing(true);
+    setCloudError(null);
+    try {
+      await signOutCloud();
+      const downgraded: PlayerProgress = {
+        ...progressRef.current,
+        profile: {
+          ...progressRef.current.profile,
+          mode: 'guest',
+        },
+      };
+      setProgress(downgraded);
+      saveProgressToStorage(downgraded);
+    } catch (err) {
+      setCloudError(err instanceof Error ? err.message : 'Sign-out failed.');
+    } finally {
+      setCloudSyncing(false);
+    }
+  }, []);
+
+  const handleSyncCloudNow = useCallback(async () => {
+    const user = cloudUserRef.current;
+    if (!user) return;
+    setCloudSyncing(true);
+    setCloudError(null);
+    try {
+      const merged = await syncProgressWithCloud(user, progressRef.current);
+      setProgress(merged);
+      saveProgressToStorage(merged);
+    } catch (err) {
+      setCloudError(err instanceof Error ? err.message : 'Cloud sync failed.');
+    } finally {
+      setCloudSyncing(false);
+    }
+  }, []);
+
+  const handlePublishStageToCloud = useCallback(async (stage: StageDef) => {
+    const user = cloudUserRef.current;
+    if (!user) {
+      throw new Error('Sign in with Google to publish beach challenges to the cloud database.');
+    }
+    const sanitized = await publishStageToCloud(user, stage, true);
+    const nextStages = campaignRef.current.stages.map((s) =>
+      s.id === stage.id ? sanitized : s,
+    );
+    const updatedCampaign = { ...campaignRef.current, stages: nextStages };
+    setCampaign(updatedCampaign);
+    saveCampaignToStorage(updatedCampaign);
+  }, []);
+
+  const handlePublishChapterToCloud = useCallback(async (chapter: ChapterDef) => {
+    const user = cloudUserRef.current;
+    if (!user) return;
+    await publishChapterToCloud(user, chapter);
   }, []);
 
   const handleUpdateSettings = useCallback(
@@ -204,6 +390,7 @@ export default function App() {
             setMode('playing');
           }
         },
+        onCancelZoneChange: (active) => setAimInCancelZone(active),
         onOutcome: (snap) => {
           const st = activeStageRef.current;
           const prevProg = progressRef.current;
@@ -288,6 +475,196 @@ export default function App() {
       ? orderedStages[currentStageIndex + 1]
       : null;
 
+  const flashVisionToast = useCallback((label: string) => {
+    if (visionToastTimerRef.current) {
+      window.clearTimeout(visionToastTimerRef.current);
+    }
+    setVisionToast({ label, id: Date.now() });
+    visionToastTimerRef.current = window.setTimeout(() => {
+      setVisionToast(null);
+    }, 900);
+  }, []);
+
+  const executeVisionAction = useCallback(
+    (action: VisionActionEvent) => {
+      if (overlayRef.current !== 'none') return;
+      flashVisionToast(action.label);
+
+      if (action.type === 'fire') {
+        if (modeRef.current === 'title') {
+          handleStartFromTitle();
+        } else if (modeRef.current === 'playing') {
+          controllerRef.current?.fireVisionAim();
+        }
+      } else if (action.type === 'reset') {
+        if (modeRef.current === 'playing' || modeRef.current === 'gameover') {
+          handleResetStage();
+        }
+      } else if (action.type === 'next') {
+        if (modeRef.current === 'title') {
+          handleStartFromTitle();
+        } else if (modeRef.current === 'gameover') {
+          if (lastOutcomeRef.current?.snapshot.outcome === 'won' && nextStage) {
+            loadAndPlayStage(nextStage.id);
+          } else {
+            handleResetStage();
+          }
+        }
+      } else if (action.type === 'pause') {
+        if (modeRef.current === 'playing') {
+          setMode('paused');
+        } else if (modeRef.current === 'paused') {
+          setMode('playing');
+        }
+      }
+    },
+    [flashVisionToast, handleStartFromTitle, handleResetStage, loadAndPlayStage, nextStage],
+  );
+
+  const executeVisionActionRef = useRef(executeVisionAction);
+  executeVisionActionRef.current = executeVisionAction;
+
+  const handleVisionDecision = useCallback((decision: VisionDecision) => {
+    const activePlay = overlayRef.current === 'none' && modeRef.current === 'playing';
+    if (activePlay && decision.hasAim) {
+      controllerRef.current?.setVisionAim(decision.aimNormX, decision.aimNormY);
+    }
+    if (activePlay && decision.cognitive) {
+      controllerRef.current?.setMindHighlightPiece(
+        decision.cognitive.lockedTargetId,
+        decision.cognitive.readiness,
+      );
+    } else {
+      controllerRef.current?.setMindHighlightPiece(null, 0);
+    }
+    if (decision.action) {
+      executeVisionActionRef.current(decision.action);
+    }
+  }, []);
+
+  const ensureVisionController = useCallback((): MediaPipeVisionController => {
+    if (!visionControllerRef.current) {
+      visionControllerRef.current = new MediaPipeVisionController({
+        onStatusChange: (snap) => setVisionSnapshot(snap),
+        onDecision: handleVisionDecision,
+        getGameContext: () => {
+          const tactical = controllerRef.current?.getTacticalSnapshot();
+          if (!tactical) return null;
+          return {
+            screenMode: modeRef.current,
+            outcomeWon: lastOutcomeRef.current?.snapshot.outcome === 'won',
+            boardSettling: tactical.boardSettling,
+            targetsRemaining: tactical.targetsRemaining,
+            shotsLeft: tactical.shotsLeft,
+            tacticalTargets: tactical.tacticalTargets,
+          };
+        },
+      });
+    }
+    return visionControllerRef.current;
+  }, [handleVisionDecision]);
+
+  const visionModeRef = useRef<VisionControlMode>('mind');
+  visionModeRef.current = visionSnapshot.mode;
+
+  const handleToggleVision = useCallback(() => {
+    setVisionEnabled((prev) => {
+      const next = !prev;
+      const vc = ensureVisionController();
+      if (next) {
+        void vc.start(visionModeRef.current);
+      } else {
+        vc.stop();
+        controllerRef.current?.setMindHighlightPiece(null, 0);
+      }
+      return next;
+    });
+  }, [ensureVisionController]);
+
+  const handleStartVisionPlay = useCallback(() => {
+    handleStartFromTitle();
+    setVisionEnabled(true);
+    const vc = ensureVisionController();
+    void vc.start(visionModeRef.current);
+  }, [ensureVisionController, handleStartFromTitle]);
+
+  const handleDisableVision = useCallback(() => {
+    setVisionEnabled(false);
+    visionControllerRef.current?.stop();
+    controllerRef.current?.setMindHighlightPiece(null, 0);
+  }, []);
+
+  const handleChangeVisionMode = useCallback(
+    (nextMode: VisionControlMode) => {
+      const vc = ensureVisionController();
+      if (nextMode !== 'mind') {
+        controllerRef.current?.setMindHighlightPiece(null, 0);
+      }
+      void vc.setMode(nextMode);
+    },
+    [ensureVisionController],
+  );
+
+  const handleChangeMindProfile = useCallback(
+    (profile: MindSensitivityProfile) => {
+      const vc = ensureVisionController();
+      vc.setMindProfile(profile);
+      flashVisionToast(`Mind Speed · ${profile.toUpperCase()}`);
+    },
+    [ensureVisionController, flashVisionToast],
+  );
+
+  const handleRecenterMind = useCallback(() => {
+    visionControllerRef.current?.recenterMindGaze();
+    flashVisionToast('Gaze Centered');
+  }, [flashVisionToast]);
+
+  const handleRetryVisionCamera = useCallback(() => {
+    const vc = ensureVisionController();
+    void vc.start(visionModeRef.current);
+  }, [ensureVisionController]);
+
+  const handleAttachVisionElements = useCallback(
+    (video: HTMLVideoElement | null, canvas: HTMLCanvasElement | null) => {
+      visionControllerRef.current?.attachElements(video, canvas);
+    },
+    [],
+  );
+
+  const handleSimulatedVisionAction = useCallback(
+    (action: VisionActionEvent, aim?: { x: number; y: number }) => {
+      if (modeRef.current === 'playing' && action.type === 'fire') {
+        if (aim) {
+          controllerRef.current?.setVisionAim(aim.x, aim.y);
+        } else {
+          // Tactical human-thinking weak-point selection when firing via Mind Sync
+          const tactical = controllerRef.current?.getTacticalSnapshot();
+          if (tactical && tactical.tacticalTargets.length > 0) {
+            const best = [...tactical.tacticalTargets].sort((a, b) => b.leverage - a.leverage)[0];
+            controllerRef.current?.setVisionAim(best.normX, best.normY);
+            executeVisionActionRef.current({
+              ...action,
+              label: `${action.label} · ${best.zoneLabel}`,
+            });
+            return;
+          }
+        }
+      }
+      executeVisionActionRef.current(action);
+    },
+    [],
+  );
+
+  useEffect(() => {
+    return () => {
+      if (visionToastTimerRef.current) {
+        window.clearTimeout(visionToastTimerRef.current);
+      }
+      visionControllerRef.current?.dispose();
+      visionControllerRef.current = null;
+    };
+  }, []);
+
   useEffect(() => {
     const onKeyDown = (e: KeyboardEvent) => {
       const target = e.target as HTMLElement | null;
@@ -333,6 +710,8 @@ export default function App() {
         setOverlay('gallery');
       } else if (e.key === 'b' || e.key === 'B') {
         setOverlay('store');
+      } else if (e.key === 'v' || e.key === 'V') {
+        handleToggleVision();
       } else if (mode === 'gameover' && (e.key === 'Enter' || e.key === ' ')) {
         e.preventDefault();
         if (lastOutcome?.snapshot.outcome === 'won' && nextStage) {
@@ -367,6 +746,7 @@ export default function App() {
     handleStartFromTitle,
     handleResetStage,
     handleUpdateSettings,
+    handleToggleVision,
   ]);
 
   const totalStars = useMemo(
@@ -404,6 +784,7 @@ export default function App() {
           ticketsAvailable={ticketsAvailable}
           activeStyleLabel={activeStyleLabel}
           onStart={handleStartFromTitle}
+          onStartVision={handleStartVisionPlay}
           onOpenGallery={() => setOverlay('gallery')}
           onOpenStore={() => setOverlay('store')}
           onOpenCreator={() => setOverlay('creator')}
@@ -416,20 +797,36 @@ export default function App() {
           stageNumber={activeStageNumber}
           snapshot={hud}
           comboBanner={comboBanner}
+          aimInCancelZone={aimInCancelZone}
+          visionEnabled={visionEnabled}
           equippedBallPrimary={resolvedCosmetics.ball.primaryHex}
           equippedBallAccent={resolvedCosmetics.ball.accentHex}
           onReset={handleResetStage}
+          onToggleVision={handleToggleVision}
           onOpenStore={() => setOverlay('store')}
           onOpenGallery={() => setOverlay('gallery')}
           onOpenSettings={() => setMode('paused')}
         />
       )}
 
+      <VisionControllerDock
+        enabled={visionEnabled && overlay === 'none'}
+        snapshot={visionSnapshot}
+        lastActionToast={visionToast}
+        onAttachElements={handleAttachVisionElements}
+        onChangeMode={handleChangeVisionMode}
+        onChangeMindProfile={handleChangeMindProfile}
+        onRecenterMind={handleRecenterMind}
+        onDisable={handleDisableVision}
+        onRetryCamera={handleRetryVisionCamera}
+        onSimulatedAction={handleSimulatedVisionAction}
+      />
+
       {mode === 'paused' && overlay === 'none' && (
         <PauseModal
           settings={progress.settings}
           profileName={progress.profile.displayName}
-          profileMode={progress.profile.mode}
+          profileMode={cloudUser ? 'linked' : progress.profile.mode}
           onResume={() => setMode('playing')}
           onRestart={handleResetStage}
           onOpenGallery={() => setOverlay('gallery')}
@@ -484,6 +881,12 @@ export default function App() {
         <AccountSyncModal
           progress={progress}
           totalStages={campaign.stages.length}
+          cloudUser={cloudUser}
+          cloudSyncing={cloudSyncing}
+          cloudError={cloudError}
+          onGoogleSignIn={handleGoogleSignIn}
+          onGoogleSignOut={handleGoogleSignOut}
+          onSyncNow={handleSyncCloudNow}
           onUpdateProgress={handlePersistProgress}
           onClose={() => setOverlay('none')}
         />
@@ -492,6 +895,10 @@ export default function App() {
       {overlay === 'creator' && (
         <CreatorDashboard
           campaign={campaign}
+          cloudUser={cloudUser}
+          onGoogleSignIn={handleGoogleSignIn}
+          onPublishStage={handlePublishStageToCloud}
+          onPublishChapter={handlePublishChapterToCloud}
           onUpdateCampaign={handlePersistCampaign}
           onPlayStage={loadAndPlayStage}
           onClose={() => setOverlay('none')}

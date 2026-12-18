@@ -61,21 +61,21 @@ export function CabinetGallery({
       aria-label="Level Gallery"
     >
       {/* Header */}
-      <div className="border-b border-[#F5BA3B]/30 bg-[#0D2E63] px-4 sm:px-8 py-4 flex flex-wrap items-center justify-between gap-4 shrink-0">
-        <div className="flex items-center gap-3">
+      <div className="border-b border-[#F5BA3B]/30 bg-[#0D2E63] px-3 sm:px-8 py-3 sm:py-4 safe-top-pad flex flex-wrap items-center justify-between gap-2.5 sm:gap-4 shrink-0">
+        <div className="flex items-center gap-2.5 sm:gap-3 min-w-0">
           <button
             type="button"
             onClick={onClose}
-            className="pixar-btn-blue inline-flex items-center gap-1.5 px-3 py-2 rounded-xl bg-[#164A9E] hover:bg-[#1E5BBF] border border-[#F5BA3B]/45 text-xs sm:text-sm font-semibold text-white whitespace-nowrap shrink-0 cursor-pointer"
+            className="pixar-btn-blue min-h-[44px] inline-flex items-center gap-1.5 px-3 py-2 rounded-xl bg-[#164A9E] hover:bg-[#1E5BBF] border border-[#F5BA3B]/45 text-xs sm:text-sm font-semibold text-white whitespace-nowrap shrink-0 cursor-pointer"
           >
             <ArrowLeft className="w-4 h-4" />
             Return
           </button>
-          <div>
-            <h2 className="font-display text-xl sm:text-2xl font-bold text-white leading-tight">
+          <div className="min-w-0">
+            <h2 className="font-display text-lg sm:text-2xl font-bold text-white leading-tight truncate">
               Beach Arcade Level Gallery
             </h2>
-            <div className="text-xs text-[#C6DFFB] flex flex-wrap items-center gap-x-2 gap-y-0.5 mt-0.5">
+            <div className="text-[11px] sm:text-xs text-[#C6DFFB] flex flex-wrap items-center gap-x-2 gap-y-0.5 mt-0.5">
               <span className="font-mono-tabular text-[#FFD45E]">
                 {totalStars}/{maxStars} Stars
               </span>
@@ -87,19 +87,19 @@ export function CabinetGallery({
               <span className="font-mono-tabular text-[#FFE485]">
                 {availableTickets} Tickets
               </span>
-              <span aria-hidden="true">·</span>
-              <span>
+              <span aria-hidden="true" className="hidden sm:inline">·</span>
+              <span className="hidden sm:inline">
                 {progress.profile.mode === 'linked' ? progress.profile.displayName : 'Guest Play'}
               </span>
             </div>
           </div>
         </div>
 
-        <div className="flex flex-wrap items-center gap-2">
+        <div className="flex items-center gap-1.5 sm:gap-2 w-full sm:w-auto">
           <button
             type="button"
             onClick={onOpenStore}
-            className="pixar-btn-blue inline-flex items-center gap-1.5 px-3 py-2 rounded-xl bg-[#164A9E] hover:bg-[#1E5BBF] border border-[#F5BA3B]/45 text-xs sm:text-sm font-semibold text-white whitespace-nowrap shrink-0 cursor-pointer"
+            className="pixar-btn-blue flex-1 sm:flex-none min-h-[44px] inline-flex items-center justify-center gap-1.5 px-3 py-2 rounded-xl bg-[#164A9E] hover:bg-[#1E5BBF] border border-[#F5BA3B]/45 text-xs sm:text-sm font-semibold text-white whitespace-nowrap shrink-0 cursor-pointer"
           >
             <ShoppingBag className="w-4 h-4 text-[#F8C846]" />
             Shop
@@ -107,15 +107,17 @@ export function CabinetGallery({
           <button
             type="button"
             onClick={onOpenAccount}
-            className="pixar-btn-blue inline-flex items-center gap-1.5 px-3 py-2 rounded-xl bg-[#164A9E] hover:bg-[#1E5BBF] border border-[#F5BA3B]/45 text-xs sm:text-sm font-semibold text-white whitespace-nowrap shrink-0 cursor-pointer"
+            className="pixar-btn-blue flex-1 sm:flex-none min-h-[44px] inline-flex items-center justify-center gap-1.5 px-3 py-2 rounded-xl bg-[#164A9E] hover:bg-[#1E5BBF] border border-[#F5BA3B]/45 text-xs sm:text-sm font-semibold text-white whitespace-nowrap shrink-0 cursor-pointer"
           >
             <UserCheck className="w-4 h-4 text-[#F8C846]" />
-            Account &amp; Sync
+            <span>
+              Sync<span className="hidden sm:inline"> &amp; Account</span>
+            </span>
           </button>
           <button
             type="button"
             onClick={onOpenCreator}
-            className="pixar-btn-blue inline-flex items-center gap-1.5 px-3 py-2 rounded-xl bg-[#164A9E] hover:bg-[#1E5BBF] border border-[#F5BA3B]/45 text-xs sm:text-sm font-semibold text-white whitespace-nowrap shrink-0 cursor-pointer"
+            className="pixar-btn-blue flex-1 sm:flex-none min-h-[44px] inline-flex items-center justify-center gap-1.5 px-3 py-2 rounded-xl bg-[#164A9E] hover:bg-[#1E5BBF] border border-[#F5BA3B]/45 text-xs sm:text-sm font-semibold text-white whitespace-nowrap shrink-0 cursor-pointer"
           >
             <SlidersHorizontal className="w-4 h-4 text-[#F8C846]" />
             Creator
@@ -124,11 +126,11 @@ export function CabinetGallery({
       </div>
 
       {/* Gallery Grid */}
-      <div className="flex-1 overflow-y-auto cabinet-scroll px-4 sm:px-8 py-6">
-        <div className="max-w-6xl mx-auto space-y-6">
+      <div className="flex-1 overflow-y-auto cabinet-scroll px-3 sm:px-8 py-4 sm:py-6 safe-bottom-pad">
+        <div className="max-w-6xl mx-auto space-y-5 sm:space-y-6">
           {/* 4 Chapter Tabs */}
           <div
-            className="flex items-center gap-1.5 p-1.5 rounded-xl bg-[#0D2E63] border border-[#F5BA3B]/25 overflow-x-auto"
+            className="h-scroll-touch snap-x snap-mandatory flex items-center gap-1.5 p-1.5 rounded-xl bg-[#0D2E63] border border-[#F5BA3B]/25 overflow-x-auto"
             role="tablist"
             aria-label="Campaign chapters"
           >
@@ -142,7 +144,7 @@ export function CabinetGallery({
                   role="tab"
                   aria-selected={isSelected}
                   onClick={() => setSelectedChapterId(ch.id)}
-                  className={`flex-1 min-w-[155px] px-3.5 py-2.5 rounded-lg text-left transition-colors cursor-pointer ${
+                  className={`snap-start flex-1 min-w-[155px] min-h-[44px] px-3.5 py-2 rounded-lg text-left transition-colors cursor-pointer ${
                     isSelected
                       ? 'bg-[#164A9E] text-white border border-[#F5BA3B]/60'
                       : 'text-[#C6DFFB] hover:text-white hover:bg-[#123D82] border border-transparent'

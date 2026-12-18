@@ -1,5 +1,4 @@
 import * as THREE from 'three';
-import { RoomEnvironment } from 'three/examples/jsm/environments/RoomEnvironment.js';
 import { EffectComposer } from 'three/examples/jsm/postprocessing/EffectComposer.js';
 import { RenderPass } from 'three/examples/jsm/postprocessing/RenderPass.js';
 import { UnrealBloomPass } from 'three/examples/jsm/postprocessing/UnrealBloomPass.js';
@@ -15,6 +14,8 @@ import type {
 import { DEFAULT_EQUIPPED_COSMETICS } from '../data/store';
 import { soundEngine } from '../audio/soundEngine';
 import { getTimeOfDayPreset, type TimeOfDayPreset } from './environment';
+import type { TacticalTargetHint } from '../vision/cognitiveIntentEngine';
+import { solveStructuralTargets } from '../vision/tacticalCollapseSolver';
 import {
   createBeachMaterials,
   type BeachMaterialLibrary,
@@ -46,6 +47,7 @@ export interface StageCallbacks {
   onOutcome: (snapshot: SimHudSnapshot) => void;
   onTargetCombo?: (combo: number) => void;
   onFirstInteract?: () => void;
+  onCancelZoneChange?: (active: boolean) => void;
 }
 
 interface PoolParticle {
@@ -80,13 +82,56 @@ interface PlatformBounceHandle {
   velY: number;
 }
 
+interface PoolStarConfetti {
+  active: boolean;
+  x: number;
+  y: number;
+  z: number;
+  vx: number;
+  vy: number;
+  vz: number;
+  rx: number;
+  ry: number;
+  rz: number;
+  vrx: number;
+  vry: number;
+  vrz: number;
+  life: number;
+  maxLife: number;
+  scale: number;
+  colorHex: number;
+}
+
 const _vec3 = new THREE.Vector3();
 const _mat4 = new THREE.Matrix4();
 const _quat = new THREE.Quaternion();
+const _euler = new THREE.Euler();
 const _scale = new THREE.Vector3();
 const _color = new THREE.Color();
 const _rayPlanePt = new THREE.Vector3();
 const _rayOut = new THREE.Vector3();
+
+function createPlumpStarConfettiGeometry(): THREE.BufferGeometry {
+  const starShape = new THREE.Shape();
+  for (let i = 0; i < 10; i++) {
+    const a = -Math.PI / 2 + (i * Math.PI) / 5;
+    const r = i % 2 === 0 ? 0.115 : 0.052;
+    const x = Math.cos(a) * r;
+    const y = Math.sin(a) * r;
+    if (i === 0) starShape.moveTo(x, y);
+    else starShape.lineTo(x, y);
+  }
+  starShape.closePath();
+  const geo = new THREE.ExtrudeGeometry(starShape, {
+    depth: 0.026,
+    bevelEnabled: true,
+    bevelThickness: 0.012,
+    bevelSize: 0.01,
+    bevelSegments: 2,
+  });
+  geo.center();
+  return geo;
+}
 
 export class BellglassStageController {
   private readonly mount: HTMLElement;
@@ -113,15 +158,16 @@ export class BellglassStageController {
   private readonly particles: PoolParticle[] = [];
   private particleCursor = 0;
 
+  private readonly starParticleMesh: THREE.InstancedMesh;
+  private readonly starParticles: PoolStarConfetti[] = [];
+  private starCursor = 0;
+
   private readonly shockwaveGeo: THREE.RingGeometry;
   private readonly shockwaves: PoolShockwave[] = [];
   private shockwaveCursor = 0;
 
   private readonly trailMesh: THREE.InstancedMesh;
   private readonly trailMat: THREE.MeshBasicMaterial;
-  private readonly aimGuideMesh: THREE.InstancedMesh;
-  private readonly aimReticle: THREE.Mesh;
-  private readonly aimInnerDot: THREE.Mesh;
   private readonly muzzleRing: THREE.Mesh;
   private readonly muzzleRingMat: THREE.MeshBasicMaterial;
   private readonly muzzleCoreFlash: THREE.Mesh;
@@ -142,6 +188,10 @@ export class BellglassStageController {
 
   private sim: BellglassSimulation;
   private pieceMeshes = new Map<string, THREE.Group>();
+  private mindLockHalo: THREE.LineSegments;
+  private mindLockHaloMat: THREE.LineBasicMaterial;
+  private mindHighlightPieceId: string | null = null;
+  private mindHighlightReadiness = 0;
   private pieceRoots: THREE.Object3D[] = [];
   private platformBounces: PlatformBounceHandle[] = [];
   private ballMeshes = new Map<number, THREE.Mesh>();
@@ -170,8 +220,8 @@ export class BellglassStageController {
   private targetYaw = 0;
   private targetPitch = 0.22;
   private cannonRecoil = 0;
+  private cannonRecoilVel = 0;
   private cannonRestTimer = 0;
-  private aimGuideTimer = 0;
   private trauma = 0;
   private baseFov = 52;
   private shotFovKick = 0;
@@ -184,6 +234,7 @@ export class BellglassStageController {
   private readonly aimPlane = new THREE.Plane(new THREE.Vector3(0, 0, 1), 2.45);
   private readonly aimWorld = new THREE.Vector3(0, 1.4, -2.45);
   private pointerDown = false;
+  private activePointerId: number | null = null;
   private pointerHovering = false;
   private aimCancelled = false;
   private resizeObserver: ResizeObserver;
@@ -225,6 +276,7 @@ export class BellglassStageController {
     this.renderer.domElement.style.display = 'block';
     this.renderer.domElement.style.width = '100%';
     this.renderer.domElement.style.height = '100%';
+    this.renderer.domElement.style.touchAction = 'none';
     this.mount.appendChild(this.renderer.domElement);
 
     const initialPreset = getTimeOfDayPreset(this.graphicsConfig.timeOfDay);
@@ -232,7 +284,7 @@ export class BellglassStageController {
 
     this.scene = new THREE.Scene();
     this.scene.background = new THREE.Color(initialPreset.skyHorizon);
-    this.scene.fog = new THREE.Fog(initialPreset.fogColor, 48, 125);
+    this.scene.fog = new THREE.Fog(initialPreset.fogColor, 56, 134);
 
     this.camera = new THREE.PerspectiveCamera(52, 1, 0.1, 140);
     this.camera.position.copy(this.baseCamPos);
@@ -293,6 +345,22 @@ export class BellglassStageController {
     this.scene.add(this.ballRoot);
     this.ballGeo = new THREE.SphereGeometry(BALL_RADIUS, 32, 24);
 
+    // Subtle diegetic warm-gold wireframe edge halo around the Mind-Locked keystone piece
+    this.mindLockHaloMat = new THREE.LineBasicMaterial({
+      color: 0xffdf73,
+      transparent: true,
+      opacity: 0,
+      depthWrite: false,
+    });
+    const haloBoxGeo = new THREE.BoxGeometry(1, 1, 1);
+    this.mindLockHalo = new THREE.LineSegments(
+      new THREE.EdgesGeometry(haloBoxGeo),
+      this.mindLockHaloMat,
+    );
+    haloBoxGeo.dispose();
+    this.mindLockHalo.visible = false;
+    this.scene.add(this.mindLockHalo);
+
     // Grounded flying-ball sand shadow discs (pooled up to 8 active balls)
     const bShadowGeo = new THREE.PlaneGeometry(0.75, 0.75);
     bShadowGeo.rotateX(-Math.PI / 2);
@@ -300,43 +368,6 @@ export class BellglassStageController {
     this.ballShadowMesh.frustumCulled = false;
     this.ballShadowMesh.count = 0;
     this.scene.add(this.ballShadowMesh);
-
-    // Crisp golden concentric aim ring reticle
-    this.aimReticle = new THREE.Mesh(
-      new THREE.RingGeometry(0.16, 0.245, 28),
-      new THREE.MeshBasicMaterial({
-        color: 0xffd75e,
-        side: THREE.DoubleSide,
-        transparent: true,
-        opacity: 0.92,
-      }),
-    );
-    this.aimReticle.visible = false;
-    this.scene.add(this.aimReticle);
-
-    this.aimInnerDot = new THREE.Mesh(
-      new THREE.CircleGeometry(0.068, 18),
-      new THREE.MeshBasicMaterial({
-        color: 0xfffbe0,
-        side: THREE.DoubleSide,
-        transparent: true,
-        opacity: 0.92,
-      }),
-    );
-    this.aimInnerDot.visible = false;
-    this.scene.add(this.aimInnerDot);
-
-    // Smooth dotted opening trajectory guide (15 graduated beads)
-    const guideGeo = new THREE.SphereGeometry(0.052, 9, 7);
-    const guideMat = new THREE.MeshBasicMaterial({
-      color: 0xfff8d6,
-      transparent: true,
-      opacity: 0.78,
-    });
-    this.aimGuideMesh = new THREE.InstancedMesh(guideGeo, guideMat, 15);
-    this.aimGuideMesh.frustumCulled = false;
-    this.aimGuideMesh.count = 0;
-    this.scene.add(this.aimGuideMesh);
 
     // Dual-layer muzzle flash ring + luminous core at cannon barrel mouth
     this.muzzleRingMat = new THREE.MeshBasicMaterial({
@@ -396,9 +427,15 @@ export class BellglassStageController {
       });
     }
 
-    // Pooled sand puffs & impact sparks (128 instances)
-    const partGeo = new THREE.SphereGeometry(0.082, 8, 6);
-    const partMat = new THREE.MeshBasicMaterial({ color: 0xffffff });
+    // Pooled sand puffs & impact sparks (128 instances) with soft sunlit shading
+    const partGeo = new THREE.SphereGeometry(0.062, 10, 8);
+    const partMat = new THREE.MeshStandardMaterial({
+      color: 0xffffff,
+      emissive: 0xffe094,
+      emissiveIntensity: 0.22,
+      roughness: 0.45,
+      metalness: 0.05,
+    });
     this.particleMesh = new THREE.InstancedMesh(partGeo, partMat, 128);
     this.particleMesh.frustumCulled = false;
     for (let i = 0; i < 128; i++) {
@@ -417,6 +454,42 @@ export class BellglassStageController {
       });
     }
     this.scene.add(this.particleMesh);
+
+    // Pooled 3D plump tumbling Pixar star confetti (48 instances)
+    const starGeo = createPlumpStarConfettiGeometry();
+    const starMat = new THREE.MeshPhysicalMaterial({
+      color: 0xffffff,
+      roughness: 0.24,
+      metalness: 0.2,
+      clearcoat: 0.65,
+      clearcoatRoughness: 0.14,
+      envMapIntensity: 0.9,
+    });
+    this.starParticleMesh = new THREE.InstancedMesh(starGeo, starMat, 48);
+    this.starParticleMesh.frustumCulled = false;
+    this.starParticleMesh.count = 0;
+    for (let i = 0; i < 48; i++) {
+      this.starParticles.push({
+        active: false,
+        x: 0,
+        y: -10,
+        z: 0,
+        vx: 0,
+        vy: 0,
+        vz: 0,
+        rx: 0,
+        ry: 0,
+        rz: 0,
+        vrx: 0,
+        vry: 0,
+        vrz: 0,
+        life: 0,
+        maxLife: 0.85,
+        scale: 1,
+        colorHex: 0xffd85a,
+      });
+    }
+    this.scene.add(this.starParticleMesh);
 
     this.applyCosmetics(initialCosmetics ?? DEFAULT_EQUIPPED_COSMETICS);
     this.sim = new BellglassSimulation(initialStage);
@@ -446,19 +519,81 @@ export class BellglassStageController {
 
   private bakeCoastalEnvironment(preset: TimeOfDayPreset): void {
     const pmrem = new THREE.PMREMGenerator(this.renderer);
-    const envScene = new RoomEnvironment();
-    const skyFill = new THREE.HemisphereLight(preset.hemiSky, preset.hemiGround, 0.9);
-    const sunFill = new THREE.DirectionalLight(preset.sunColor, 1.35);
-    sunFill.position.set(...preset.sunPos);
-    const bounceFill = new THREE.DirectionalLight(preset.bounceColor, 0.65);
-    bounceFill.position.set(-2, -3, 4);
-    envScene.add(skyFill, sunFill, bounceFill);
+    const envScene = new THREE.Scene();
+
+    // Outdoor sky-to-sand hemisphere reflection dome without blinding studio white-box panels
+    const domeGeo = new THREE.SphereGeometry(20, 24, 16);
+    const domeMat = new THREE.ShaderMaterial({
+      side: THREE.BackSide,
+      uniforms: {
+        uZenith: { value: new THREE.Color(preset.skyZenith) },
+        uHorizon: { value: new THREE.Color(preset.skyHorizon) },
+        uGround: { value: new THREE.Color(preset.hemiGround) },
+      },
+      vertexShader: `
+        varying vec3 vDir;
+        void main() {
+          vDir = normalize(position);
+          gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.0);
+        }
+      `,
+      fragmentShader: `
+        uniform vec3 uZenith;
+        uniform vec3 uHorizon;
+        uniform vec3 uGround;
+        varying vec3 vDir;
+        void main() {
+          float y = vDir.y;
+          vec3 skyCol = mix(uHorizon, mix(uZenith, vec3(0.56, 0.78, 0.98), 0.38), pow(clamp(y, 0.0, 1.0), 0.72));
+          vec3 col = y >= 0.0
+            ? skyCol
+            : mix(uHorizon * 0.82, uGround, smoothstep(0.0, 0.55, -y));
+          gl_FragColor = vec4(col, 1.0);
+        }
+      `,
+    });
+    const dome = new THREE.Mesh(domeGeo, domeMat);
+    envScene.add(dome);
+
+    // Compact warm solar specular disc + subtle overhead sky ribbon & turquoise rim for gleaming Pixar highlights
+    const sunDiscGeo = new THREE.SphereGeometry(2.1, 12, 10);
+    const sunDiscMat = new THREE.MeshBasicMaterial({
+      color: new THREE.Color(preset.sunColor).multiplyScalar(2.6),
+    });
+    const sunDisc = new THREE.Mesh(sunDiscGeo, sunDiscMat);
+    sunDisc.position.set(...preset.sunPos).normalize().multiplyScalar(15);
+    envScene.add(sunDisc);
+
+    const ribbonGeo = new THREE.PlaneGeometry(14, 2.2);
+    const skyRibbonMat = new THREE.MeshBasicMaterial({
+      color: new THREE.Color(preset.sunGlow).multiplyScalar(1.18),
+      side: THREE.DoubleSide,
+    });
+    const skyRibbon = new THREE.Mesh(ribbonGeo, skyRibbonMat);
+    skyRibbon.position.set(-4.5, 11.5, 6.2);
+    skyRibbon.lookAt(0, 0, 0);
+    envScene.add(skyRibbon);
+
+    const seaRimMat = new THREE.MeshBasicMaterial({
+      color: new THREE.Color(preset.seaShallow).multiplyScalar(0.95),
+      side: THREE.DoubleSide,
+    });
+    const seaRim = new THREE.Mesh(ribbonGeo, seaRimMat);
+    seaRim.position.set(0, 2.2, -13.5);
+    seaRim.lookAt(0, 0, 0);
+    envScene.add(seaRim);
 
     const nextTarget = pmrem.fromScene(envScene, 0.04);
     this.envTarget?.dispose();
     this.envTarget = nextTarget;
     this.scene.environment = nextTarget.texture;
-    envScene.dispose();
+    domeGeo.dispose();
+    domeMat.dispose();
+    sunDiscGeo.dispose();
+    sunDiscMat.dispose();
+    ribbonGeo.dispose();
+    skyRibbonMat.dispose();
+    seaRimMat.dispose();
     pmrem.dispose();
   }
 
@@ -527,7 +662,7 @@ export class BellglassStageController {
     this.sunLight.shadow.radius = isUltra ? 3.5 : isHigh ? 3.0 : 2.4;
     this.sunLight.shadow.normalBias = isUltra ? 0.014 : 0.018;
     this.particleDensity = isLight ? 0.45 : isUltra ? 1.75 : isHigh ? 1.35 : 1.0;
-    this.scene.environmentIntensity = isLight ? 0.7 : isUltra ? 1.16 : isHigh ? 0.98 : 0.86;
+    this.scene.environmentIntensity = isLight ? 0.44 : isUltra ? 0.68 : isHigh ? 0.6 : 0.52;
     this.mats.applyQualityProfile(cfg.graphics);
 
     if (isHighOrUltra && !this.isSoftwareGl) {
@@ -536,9 +671,9 @@ export class BellglassStageController {
       const w = Math.max(1, Math.round(rect.width));
       const h = Math.max(1, Math.round(rect.height));
       if (this.bloomPass) {
-        this.bloomPass.strength = isUltra ? 0.28 : 0.21;
-        this.bloomPass.radius = isUltra ? 0.52 : 0.42;
-        this.bloomPass.threshold = isUltra ? 0.84 : 0.9;
+        this.bloomPass.strength = isUltra ? 0.16 : 0.12;
+        this.bloomPass.radius = isUltra ? 0.26 : 0.2;
+        this.bloomPass.threshold = isUltra ? 1.55 : 1.65;
       }
       this.composer?.setPixelRatio(dpr);
       this.composer?.setSize(w, h);
@@ -553,7 +688,7 @@ export class BellglassStageController {
     const h = Math.max(1, Math.round(rect.height));
     const composer = new EffectComposer(this.renderer);
     composer.addPass(new RenderPass(this.scene, this.camera));
-    const bloom = new UnrealBloomPass(new THREE.Vector2(w, h), 0.24, 0.46, 0.86);
+    const bloom = new UnrealBloomPass(new THREE.Vector2(w, h), 0.14, 0.22, 1.6);
     composer.addPass(bloom);
     composer.addPass(new OutputPass());
     this.composer = composer;
@@ -586,9 +721,12 @@ export class BellglassStageController {
     this.interactive = interactive;
     if (!interactive) {
       this.pointerDown = false;
+      this.activePointerId = null;
       this.pointerHovering = false;
-      this.aimCancelled = false;
-      this.hideAimVisuals();
+      if (this.aimCancelled) {
+        this.aimCancelled = false;
+        this.callbacks.onCancelZoneChange?.(false);
+      }
     }
   }
 
@@ -600,12 +738,12 @@ export class BellglassStageController {
     this.targetYaw = 0;
     this.targetPitch = 0.22;
     this.cannonRecoil = 0;
+    this.cannonRecoilVel = 0;
     this.muzzleFlashLife = 0;
     this.muzzleRing.visible = false;
     this.muzzleCoreFlash.visible = false;
     this.trauma = 0;
     this.shotFovKick = 0;
-    this.aimGuideTimer = 0;
     this.lastHudSignature = '';
     this.aimWorld.set(0, 1.4, -2.45);
     this.clearBallsAndParticles();
@@ -620,8 +758,77 @@ export class BellglassStageController {
     this.targetYaw = sol.yaw;
     this.targetPitch = sol.pitch;
     this.cannonRestTimer = 1.4;
-    this.aimGuideTimer = 1.4;
-    this.updateAimVisuals(sol, true);
+  }
+
+  /**
+   * Direct zero-allocation MediaPipe vision aim mapping normalized [0..1, 0..1]
+   * coordinates smoothly onto the 3D target stack plane.
+   */
+  setVisionAim(normX: number, normY: number): void {
+    if (!this.interactive || this.paused) return;
+    const clampedX = THREE.MathUtils.clamp(normX, 0, 1);
+    const clampedY = THREE.MathUtils.clamp(normY, 0, 1);
+    this.aimWorld.set(
+      (clampedX - 0.5) * 4.7,
+      THREE.MathUtils.lerp(3.65, 0.58, clampedY),
+      -2.45,
+    );
+    const sol = computeShotSolution(this.aimWorld.x, this.aimWorld.y, this.aimWorld.z);
+    this.targetYaw = sol.yaw;
+    this.targetPitch = sol.pitch;
+    this.cannonRestTimer = 0.85;
+  }
+
+  fireVisionAim(): void {
+    if (!this.interactive || this.paused) return;
+    this.triggerFire(this.aimWorld.x, this.aimWorld.y, this.aimWorld.z);
+  }
+
+  setMindHighlightPiece(pieceId: string | null, readiness: number): void {
+    this.mindHighlightPieceId = pieceId;
+    this.mindHighlightReadiness = THREE.MathUtils.clamp(readiness, 0, 1);
+  }
+
+  /**
+   * Compute live structural DAG weak-point hints & board stability for Mind Sync
+   * so subtle eye gaze snaps to the smartest keystone support piece.
+   */
+  getTacticalSnapshot(): {
+    boardSettling: boolean;
+    targetsRemaining: number;
+    shotsLeft: number;
+    tacticalTargets: TacticalTargetHint[];
+  } {
+    const snap = this.sim.getSnapshot();
+    let boardSettling = snap.waitingToSettle;
+    if (!boardSettling) {
+      for (let i = 0; i < this.sim.balls.length; i++) {
+        if (this.sim.balls[i].active) {
+          boardSettling = true;
+          break;
+        }
+      }
+    }
+
+    const activePieces = this.sim.pieces.filter((p) => !p.cleared);
+    if (!boardSettling) {
+      for (let i = 0; i < activePieces.length; i++) {
+        const p = activePieces[i];
+        if (Math.hypot(p.vx, p.vy, p.vz) > 0.44) {
+          boardSettling = true;
+          break;
+        }
+      }
+    }
+
+    const tacticalTargets = solveStructuralTargets(activePieces);
+
+    return {
+      boardSettling,
+      targetsRemaining: snap.targetsTotal - snap.targetsCleared,
+      shotsLeft: snap.shotsLeft,
+      tacticalTargets,
+    };
   }
 
   fireCurrentAim(): void {
@@ -635,13 +842,15 @@ export class BellglassStageController {
     const h = Math.max(1, Math.round(rect.height));
     const aspect = w / h;
 
-    // Preserve exact 9:16 central aiming view on portrait, extend beach horizontally on desktop
+    // Preserve clear stack framing on ultra-narrow portrait, tablet, mobile landscape & desktop
     const distToStack = 7.6;
-    const minHalfWidthAtStack = 2.24;
+    const minHalfWidthAtStack = 2.28;
     let vFov = 52;
-    if (aspect < 0.8) {
-      const tanHalfFovNeeded = minHalfWidthAtStack / (distToStack * aspect);
-      vFov = Math.min(68, Math.max(52, THREE.MathUtils.radToDeg(2 * Math.atan(tanHalfFovNeeded))));
+    if (aspect < 0.85) {
+      const tanHalfFovNeeded = minHalfWidthAtStack / (distToStack * Math.max(0.36, aspect));
+      vFov = Math.min(74, Math.max(52, THREE.MathUtils.radToDeg(2 * Math.atan(tanHalfFovNeeded))));
+    } else if (h < 460 && aspect > 1.75) {
+      vFov = 56;
     }
 
     this.baseFov = vFov;
@@ -744,59 +953,23 @@ export class BellglassStageController {
     return clientY > rect.bottom - Math.max(58, rect.height * 0.12);
   }
 
-  private updateAimVisuals(
-    sol: ReturnType<typeof computeShotSolution>,
-    showFullArc: boolean,
-  ): void {
-    this.aimReticle.position.set(this.aimWorld.x, this.aimWorld.y, this.aimWorld.z + 0.42);
-    this.aimReticle.visible = true;
-    this.aimInnerDot.position.set(this.aimWorld.x, this.aimWorld.y, this.aimWorld.z + 0.43);
-    this.aimInnerDot.visible = true;
-
-    const reticleMat = this.aimReticle.material as THREE.MeshBasicMaterial;
-    const dotMat = this.aimInnerDot.material as THREE.MeshBasicMaterial;
-    reticleMat.opacity = showFullArc ? 0.94 : 0.54;
-    dotMat.opacity = showFullArc ? 0.92 : 0.48;
-
-    const pts = sol.previewPoints;
-    const beadCount = 15;
-    if (pts.length >= 2) {
-      for (let i = 0; i < beadCount; i++) {
-        const u = (i / (beadCount - 1)) * (pts.length - 1);
-        const idx0 = Math.min(pts.length - 1, Math.floor(u));
-        const idx1 = Math.min(pts.length - 1, idx0 + 1);
-        const fracSeg = u - idx0;
-        const p0 = pts[idx0];
-        const p1 = pts[idx1];
-        const px = p0.x + (p1.x - p0.x) * fracSeg;
-        const py = p0.y + (p1.y - p0.y) * fracSeg;
-        const pz = p0.z + (p1.z - p0.z) * fracSeg;
-        const frac = 1 - i / beadCount;
-        _vec3.set(px, py, pz);
-        _scale.setScalar((showFullArc ? 1.04 : 0.72) * (0.42 + frac * 0.68));
-        _mat4.compose(_vec3, _quat, _scale);
-        this.aimGuideMesh.setMatrixAt(i, _mat4);
-      }
-      this.aimGuideMesh.count = beadCount;
-      this.aimGuideMesh.instanceMatrix.needsUpdate = true;
-    } else {
-      this.aimGuideMesh.count = 0;
+  private setCancelZoneState(next: boolean): void {
+    if (this.aimCancelled !== next) {
+      this.aimCancelled = next;
+      this.callbacks.onCancelZoneChange?.(next);
     }
   }
 
-  private hideAimVisuals(): void {
-    this.aimReticle.visible = false;
-    this.aimInnerDot.visible = false;
-    this.aimGuideMesh.count = 0;
-  }
-
   private onPointerDown = (e: PointerEvent): void => {
-    if (!this.interactive || this.paused || e.button !== 0) return;
+    if (!this.interactive || this.paused) return;
+    if (e.pointerType === 'mouse' && e.button !== 0) return;
+    if (this.pointerDown) return;
     this.callbacks.onFirstInteract?.();
     this.pointerDown = true;
-    this.aimCancelled = this.isInCancelZone(e.clientY);
-    if (this.aimCancelled) {
-      this.hideAimVisuals();
+    this.activePointerId = e.pointerId;
+    const inCancel = this.isInCancelZone(e.clientY);
+    this.setCancelZoneState(inCancel);
+    if (inCancel) {
       return;
     }
     const pt = this.raycastAimPoint(e.clientX, e.clientY);
@@ -805,18 +978,17 @@ export class BellglassStageController {
     this.targetYaw = sol.yaw;
     this.targetPitch = sol.pitch;
     this.cannonRestTimer = 1.2;
-    this.updateAimVisuals(sol, true);
   };
 
   private onPointerMove = (e: PointerEvent): void => {
     if (!this.interactive || this.paused) return;
     if (this.pointerDown) {
+      if (e.pointerId !== this.activePointerId) return;
       if (this.isInCancelZone(e.clientY)) {
-        this.aimCancelled = true;
-        this.hideAimVisuals();
+        this.setCancelZoneState(true);
         return;
       }
-      this.aimCancelled = false;
+      this.setCancelZoneState(false);
     } else if (e.pointerType === 'mouse') {
       const rect = this.renderer.domElement.getBoundingClientRect();
       const inside =
@@ -826,7 +998,6 @@ export class BellglassStageController {
         e.clientY <= rect.bottom;
       if (!inside || this.isInCancelZone(e.clientY)) {
         this.pointerHovering = false;
-        if (this.aimGuideTimer <= 0) this.hideAimVisuals();
         return;
       }
       this.pointerHovering = true;
@@ -840,15 +1011,14 @@ export class BellglassStageController {
     this.targetYaw = sol.yaw;
     this.targetPitch = sol.pitch;
     this.cannonRestTimer = 1.2;
-    this.updateAimVisuals(sol, this.pointerDown);
   };
 
   private onPointerUp = (e: PointerEvent): void => {
-    if (!this.pointerDown) return;
+    if (!this.pointerDown || e.pointerId !== this.activePointerId) return;
     this.pointerDown = false;
+    this.activePointerId = null;
     const cancelled = this.aimCancelled || this.isInCancelZone(e.clientY);
-    this.aimCancelled = false;
-    this.hideAimVisuals();
+    this.setCancelZoneState(false);
     if (!this.interactive || this.paused || cancelled) return;
     const pt = this.raycastAimPoint(e.clientX, e.clientY);
     this.triggerFire(pt.x, pt.y, pt.z);
@@ -856,23 +1026,21 @@ export class BellglassStageController {
 
   private onPointerLeave = (): void => {
     this.pointerHovering = false;
-    if (!this.pointerDown && this.aimGuideTimer <= 0) {
-      this.hideAimVisuals();
-    }
   };
 
-  private onPointerCancel = (): void => {
+  private onPointerCancel = (e: PointerEvent): void => {
+    if (this.activePointerId !== null && e.pointerId !== this.activePointerId) return;
     this.pointerDown = false;
+    this.activePointerId = null;
     this.pointerHovering = false;
-    this.aimCancelled = false;
-    this.hideAimVisuals();
+    this.setCancelZoneState(false);
   };
 
   private onWindowBlur = (): void => {
     this.pointerDown = false;
+    this.activePointerId = null;
     this.pointerHovering = false;
-    this.aimCancelled = false;
-    this.hideAimVisuals();
+    this.setCancelZoneState(false);
   };
 
   private onContextLost = (e: Event): void => {
@@ -895,9 +1063,10 @@ export class BellglassStageController {
     this.cannonYaw = sol.yaw;
     this.cannonPitch = sol.pitch;
     this.cannonRecoil = 0.31;
+    this.cannonRecoilVel = 0.65;
     this.cannonRestTimer = 0.85;
-    this.trauma = Math.min(1, this.trauma + 0.25);
-    this.shotFovKick = this.graphicsConfig.screenShake ? 1.45 : 0.45;
+    this.trauma = Math.min(0.28, this.trauma + 0.14);
+    this.shotFovKick = this.graphicsConfig.screenShake ? 0.55 : 0;
 
     // Dual-layer muzzle flash ring + luminous core + directional spark burst
     this.muzzleFlashLife = 0.18;
@@ -956,6 +1125,41 @@ export class BellglassStageController {
     for (let i = 0; i < 6; i++) {
       const cx = (i - 2.5) * 0.72;
       this.spawnParticles(cx, 2.35, -2.4, 9, confettiPalette[i % confettiPalette.length], 4.8);
+      this.spawnStarConfetti(cx, 2.3, -2.35, 5, confettiPalette[i % confettiPalette.length], 4.6);
+    }
+  }
+
+  private spawnStarConfetti(
+    x: number,
+    y: number,
+    z: number,
+    count: number,
+    colorHex: number,
+    speed = 3.8,
+  ): void {
+    const actualCount = Math.max(2, Math.min(18, Math.round(count * this.particleDensity)));
+    for (let i = 0; i < actualCount; i++) {
+      const s = this.starParticles[this.starCursor];
+      this.starCursor = (this.starCursor + 1) % this.starParticles.length;
+      const angle = (i / actualCount) * Math.PI * 2 + Math.random() * 0.7;
+      const spd = speed * (0.45 + Math.random() * 0.75);
+      s.active = true;
+      s.x = x;
+      s.y = y + 0.1;
+      s.z = z;
+      s.vx = Math.cos(angle) * spd;
+      s.vy = 2.6 + Math.random() * spd * 0.9;
+      s.vz = Math.sin(angle) * spd;
+      s.rx = Math.random() * Math.PI;
+      s.ry = Math.random() * Math.PI;
+      s.rz = Math.random() * Math.PI;
+      s.vrx = (Math.random() - 0.5) * 14;
+      s.vry = (Math.random() - 0.5) * 14;
+      s.vrz = (Math.random() - 0.5) * 14;
+      s.life = 0;
+      s.maxLife = 0.68 + Math.random() * 0.36;
+      s.scale = 0.78 + Math.random() * 0.58;
+      s.colorHex = colorHex;
     }
   }
 
@@ -1064,7 +1268,6 @@ export class BellglassStageController {
             this.spawnShockwave(ev.x, ev.y, ev.z + 0.2, this.trailPalette.sparkHex, 1.5, false);
             this.triggerPlatformImpulse(ev.x, ev.z, Math.min(0.45, ev.intensity * 0.55));
           }
-          this.trauma = Math.min(1, this.trauma + ev.intensity * 0.25);
         } else if (ev.type === 'sand_land') {
           soundEngine.playImpact('sand', ev.intensity, ev.pan);
           this.spawnParticles(ev.x, 0.06, ev.z, 10, 0xf6cf82, 2.7);
@@ -1072,6 +1275,14 @@ export class BellglassStageController {
         } else if (ev.type === 'target_cleared') {
           soundEngine.playTargetCleared(ev.combo);
           this.spawnParticles(ev.x, Math.max(0.25, ev.y), ev.z, 12, this.trailPalette.sparkHex, 4.1);
+          this.spawnStarConfetti(
+            ev.x,
+            Math.max(0.45, ev.y),
+            ev.z,
+            ev.combo >= 2 ? 7 : 4,
+            ev.combo >= 2 ? 0xffd85a : this.trailPalette.sparkHex,
+            4.2,
+          );
           this.spawnShockwave(ev.x, 0.08, ev.z, 0xffe066, 2.1, true);
           if (ev.combo >= 2) {
             this.callbacks.onTargetCombo?.(ev.combo);
@@ -1102,18 +1313,6 @@ export class BellglassStageController {
         this.targetPitch = 0.22;
       }
     }
-    if (this.aimGuideTimer > 0 && !this.pointerDown && !this.pointerHovering) {
-      this.aimGuideTimer -= dt;
-      if (this.aimGuideTimer <= 0) {
-        this.hideAimVisuals();
-      }
-    }
-    if (this.aimReticle.visible) {
-      this.aimReticle.rotation.z = this.elapsedSec * 1.4;
-      const pulse = 1 + Math.sin(this.elapsedSec * 7.5) * 0.08;
-      this.aimReticle.scale.setScalar(pulse);
-      this.aimInnerDot.scale.setScalar(1 + Math.cos(this.elapsedSec * 9.0) * 0.14);
-    }
     if (this.muzzleFlashLife > 0) {
       this.muzzleFlashLife = Math.max(0, this.muzzleFlashLife - dt);
       const frac = 1 - this.muzzleFlashLife / 0.18;
@@ -1127,12 +1326,20 @@ export class BellglassStageController {
       }
     }
 
-    this.cannonYaw = THREE.MathUtils.damp(this.cannonYaw, this.targetYaw, 14, dt);
-    this.cannonPitch = THREE.MathUtils.damp(this.cannonPitch, this.targetPitch, 14, dt);
-    this.cannonRecoil = THREE.MathUtils.damp(this.cannonRecoil, 0, 12, dt);
+    this.cannonYaw = THREE.MathUtils.damp(this.cannonYaw, this.targetYaw, 15, dt);
+    this.cannonPitch = THREE.MathUtils.damp(this.cannonPitch, this.targetPitch, 15, dt);
+
+    // Smooth elastic Pixar spring-damper cannon recoil recovery
+    const recoilAccel = -this.cannonRecoil * 165 - this.cannonRecoilVel * 17.5;
+    this.cannonRecoilVel += recoilAccel * dt;
+    this.cannonRecoil = THREE.MathUtils.clamp(this.cannonRecoil + this.cannonRecoilVel * dt, -0.032, 0.36);
+    if (Math.abs(this.cannonRecoil) < 0.0008 && Math.abs(this.cannonRecoilVel) < 0.004) {
+      this.cannonRecoil = 0;
+      this.cannonRecoilVel = 0;
+    }
 
     const idleBreath =
-      !this.pointerDown && this.cannonRecoil < 0.01
+      !this.pointerDown && Math.abs(this.cannonRecoil) < 0.01
         ? Math.sin(this.elapsedSec * 1.9) * 0.008
         : 0;
 
@@ -1144,12 +1351,12 @@ export class BellglassStageController {
       -Math.sin(this.cannonPitch) * this.cannonRecoil * 0.4,
       this.cannonRecoil,
     );
-    // Subtle Pixar barrel squash-and-stretch during recoil kick
-    const barrelSquash = Math.min(0.18, this.cannonRecoil * 0.52);
+    // Subtle Pixar barrel squash-and-stretch during recoil kick & elastic overshoot
+    const barrelSquash = THREE.MathUtils.clamp(this.cannonRecoil * 0.54, -0.025, 0.18);
     this.cannonBarrelPivot.scale.set(
-      1 + barrelSquash * 0.45,
-      1 + barrelSquash * 0.45,
-      1 - barrelSquash * 0.65,
+      1 + barrelSquash * 0.46,
+      1 + barrelSquash * 0.46,
+      1 - barrelSquash * 0.66,
     );
 
     // Mesh-rotate toothed brass elevation gear wheels cleanly with barrel pitch
@@ -1157,19 +1364,38 @@ export class BellglassStageController {
       gear.rotation.x = -(this.cannonPitch + idleBreath) * 2.4;
     }
 
-    // Sync stack piece transforms + elastic Pixar squash-and-stretch on hit
+    // Sync stack piece transforms + elastic Pixar squash-and-stretch on hit + subtle Mind-Lock halo
+    let lockedFound = false;
     for (const p of this.sim.pieces) {
       const mesh = this.pieceMeshes.get(p.id);
       if (!mesh) continue;
       mesh.position.set(p.x, p.y, p.z);
       mesh.rotation.set(p.rx, p.ry, p.rz);
       const frac = p.flashTimer / 0.09;
+      const isMindLocked =
+        !p.cleared &&
+        this.mindHighlightPieceId === p.id &&
+        this.mindHighlightReadiness > 0.08;
+
       if (frac > 0.001) {
         const squash = Math.sin(frac * Math.PI) * 0.1;
         mesh.scale.set(1 + squash, 1 - squash * 0.85, 1 + squash);
+      } else if (isMindLocked) {
+        const breath = 1 + this.mindHighlightReadiness * 0.026 * (0.65 + 0.35 * Math.sin(this.elapsedSec * 9));
+        mesh.scale.set(breath, breath, breath);
+        lockedFound = true;
+        this.mindLockHalo.visible = true;
+        this.mindLockHalo.position.set(p.x, p.y, p.z);
+        this.mindLockHalo.rotation.set(p.rx, p.ry, p.rz);
+        const pad = 0.055 + (1 - this.mindHighlightReadiness) * 0.06;
+        this.mindLockHalo.scale.set(p.w + pad, p.h + pad, p.d + pad);
+        this.mindLockHaloMat.opacity = 0.22 + this.mindHighlightReadiness * 0.62;
       } else {
         mesh.scale.set(1, 1, 1);
       }
+    }
+    if (!lockedFound) {
+      this.mindLockHalo.visible = false;
     }
 
     // Sync active cannonballs, ground shadows & glowing multi-hue comet trail
@@ -1289,10 +1515,44 @@ export class BellglassStageController {
       this.particleMesh.instanceColor.needsUpdate = true;
     }
 
-    // Subtle steady breathing camera with optional decaying trauma shake & damped shot FOV punch
-    this.trauma = Math.max(0, this.trauma - dt * 2.4);
+    // Update pooled 3D tumbling Pixar star confetti
+    let sCount = 0;
+    for (const s of this.starParticles) {
+      if (!s.active) continue;
+      s.life += dt;
+      if (s.life >= s.maxLife) {
+        s.active = false;
+        continue;
+      }
+      s.vy -= 9.5 * dt;
+      s.x += s.vx * dt;
+      s.y = Math.max(0.06, s.y + s.vy * dt);
+      s.z += s.vz * dt;
+      s.rx += s.vrx * dt;
+      s.ry += s.vry * dt;
+      s.rz += s.vrz * dt;
+      const prog = s.life / s.maxLife;
+      const pop = prog < 0.14 ? prog / 0.14 : 1 - (prog - 0.14) / 0.86;
+      _vec3.set(s.x, s.y, s.z);
+      _euler.set(s.rx, s.ry, s.rz);
+      _quat.setFromEuler(_euler);
+      _scale.setScalar(s.scale * Math.max(0.01, pop));
+      _mat4.compose(_vec3, _quat, _scale);
+      this.starParticleMesh.setMatrixAt(sCount, _mat4);
+      this.starParticleMesh.setColorAt(sCount, _color.setHex(s.colorHex));
+      sCount++;
+    }
+    _quat.identity();
+    this.starParticleMesh.count = sCount;
+    this.starParticleMesh.instanceMatrix.needsUpdate = true;
+    if (this.starParticleMesh.instanceColor) {
+      this.starParticleMesh.instanceColor.needsUpdate = true;
+    }
+
+    // Steady camera through the collapse (only tiny damped kick right on cannon launch)
+    this.trauma = Math.max(0, this.trauma - dt * 4.5);
     if (this.shotFovKick > 0) {
-      this.shotFovKick = THREE.MathUtils.damp(this.shotFovKick, 0, 10, dt);
+      this.shotFovKick = THREE.MathUtils.damp(this.shotFovKick, 0, 12, dt);
       if (this.shotFovKick < 0.001) {
         this.shotFovKick = 0;
       }
@@ -1300,9 +1560,9 @@ export class BellglassStageController {
       this.camera.updateProjectionMatrix();
     }
 
-    const shakeMag = this.graphicsConfig.screenShake ? this.trauma * this.trauma * 0.058 : 0;
-    const floatX = Math.sin(this.elapsedSec * 0.55) * 0.014;
-    const floatY = Math.cos(this.elapsedSec * 0.8) * 0.01;
+    const shakeMag = this.graphicsConfig.screenShake ? this.trauma * this.trauma * 0.028 : 0;
+    const floatX = Math.sin(this.elapsedSec * 0.5) * 0.006;
+    const floatY = Math.cos(this.elapsedSec * 0.72) * 0.005;
     this.camera.position.set(
       this.baseCamPos.x + floatX + (Math.random() * 2 - 1) * shakeMag,
       this.baseCamPos.y + floatY + (Math.random() * 2 - 1) * shakeMag,
@@ -1335,22 +1595,20 @@ export class BellglassStageController {
     this.ballShadowMesh.geometry.dispose();
     this.particleMesh.geometry.dispose();
     (this.particleMesh.material as THREE.Material).dispose();
+    this.starParticleMesh.geometry.dispose();
+    (this.starParticleMesh.material as THREE.Material).dispose();
     this.shockwaveGeo.dispose();
     for (const sw of this.shockwaves) {
       sw.mat.dispose();
     }
     this.trailMesh.geometry.dispose();
     this.trailMat.dispose();
-    this.aimGuideMesh.geometry.dispose();
-    (this.aimGuideMesh.material as THREE.Material).dispose();
-    this.aimReticle.geometry.dispose();
-    (this.aimReticle.material as THREE.Material).dispose();
-    this.aimInnerDot.geometry.dispose();
-    (this.aimInnerDot.material as THREE.Material).dispose();
     this.muzzleRing.geometry.dispose();
     this.muzzleRingMat.dispose();
     this.muzzleCoreFlash.geometry.dispose();
     this.muzzleCoreMat.dispose();
+    this.mindLockHalo.geometry.dispose();
+    this.mindLockHaloMat.dispose();
     this.renderer.dispose();
     if (canvas.parentElement === this.mount) {
       this.mount.removeChild(canvas);

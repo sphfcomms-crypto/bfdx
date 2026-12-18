@@ -1,0 +1,264 @@
+{
+  "entities": {
+    "UserProgress": {
+      "title": "UserProgress",
+      "description": "Private linked player progress, stage clear records, cosmetics, and device settings keyed by Firebase Auth UID.",
+      "type": "object",
+      "properties": {
+        "uid": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$",
+          "description": "Owner Firebase Auth UID."
+        },
+        "version": {
+          "type": "number",
+          "description": "Schema version integer."
+        },
+        "displayName": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 48,
+          "description": "Player display name."
+        },
+        "handle": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 32,
+          "pattern": "^[a-zA-Z0-9_\\-]+$",
+          "description": "Player handle without leading @."
+        },
+        "records": {
+          "type": "object",
+          "description": "Map of stable stage ID to best stars and lowest shot count."
+        },
+        "settings": {
+          "type": "object",
+          "description": "Graphics quality, refresh rate, time of day, screen shake, and audio mute preferences."
+        },
+        "cosmetics": {
+          "type": "object",
+          "description": "Arcade ticket balance, unlocked cosmetic IDs (bounded <= 64), and equipped cannon/ball/trail."
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Server timestamp when cloud profile was created."
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Server timestamp of the latest progress sync."
+        }
+      },
+      "required": [
+        "uid",
+        "version",
+        "displayName",
+        "handle",
+        "records",
+        "settings",
+        "cosmetics",
+        "createdAt",
+        "updatedAt"
+      ]
+    },
+    "PublishedStage": {
+      "title": "PublishedStage",
+      "description": "Beach carnival stack level stored under a stable level ID for shared web and Android play.",
+      "type": "object",
+      "properties": {
+        "id": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 64,
+          "pattern": "^[a-zA-Z0-9_\\-]+$",
+          "description": "Stable level ID matching the Firestore document ID."
+        },
+        "title": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 60,
+          "description": "Display title shown in the Level Gallery and HUD."
+        },
+        "subtitle": {
+          "type": "string",
+          "minLength": 0,
+          "maxLength": 140,
+          "description": "Short tactical shot hint for the card."
+        },
+        "chapterId": {
+          "type": "string",
+          "enum": [
+            "opening-shores",
+            "wooden-stands",
+            "bunting-arches",
+            "twin-pedestals"
+          ],
+          "description": "Parent beach chapter ID."
+        },
+        "order": {
+          "type": "number",
+          "description": "Zero-based display order inside the chapter."
+        },
+        "par": {
+          "type": "number",
+          "description": "Target par shot count (1 to 24)."
+        },
+        "maxShots": {
+          "type": "number",
+          "description": "Total ball allowance for the stage (par to 24)."
+        },
+        "cardAccent": {
+          "type": "string",
+          "minLength": 7,
+          "maxLength": 7,
+          "pattern": "^#[0-9A-Fa-f]{6}$",
+          "description": "Hex accent color for the gallery card."
+        },
+        "platforms": {
+          "type": "array",
+          "description": "Striped platform layout definitions (1 to 4 platforms)."
+        },
+        "pieces": {
+          "type": "array",
+          "description": "Chunky 3D stack target and support pieces (1 to 48 pieces)."
+        },
+        "published": {
+          "type": "boolean",
+          "description": "Whether the stage is live for guest and linked players."
+        },
+        "authorUid": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$",
+          "description": "Firebase Auth UID of the designer who created this level."
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Server timestamp of creation."
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Server timestamp of latest update."
+        }
+      },
+      "required": [
+        "id",
+        "title",
+        "subtitle",
+        "chapterId",
+        "order",
+        "par",
+        "maxShots",
+        "cardAccent",
+        "platforms",
+        "pieces",
+        "published",
+        "authorUid",
+        "createdAt",
+        "updatedAt"
+      ]
+    },
+    "PublishedChapter": {
+      "title": "PublishedChapter",
+      "description": "Published chapter metadata controlling campaign order and visibility across web and Android.",
+      "type": "object",
+      "properties": {
+        "id": {
+          "type": "string",
+          "enum": [
+            "opening-shores",
+            "wooden-stands",
+            "bunting-arches",
+            "twin-pedestals"
+          ],
+          "description": "Stable chapter ID matching document ID."
+        },
+        "name": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 48,
+          "description": "Chapter display name."
+        },
+        "order": {
+          "type": "number",
+          "description": "Display order among chapters."
+        },
+        "published": {
+          "type": "boolean",
+          "description": "Whether this chapter is published."
+        },
+        "authorUid": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$",
+          "description": "UID of the designer who last created this chapter override."
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Server creation timestamp."
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Server update timestamp."
+        }
+      },
+      "required": [
+        "id",
+        "name",
+        "order",
+        "published",
+        "authorUid",
+        "createdAt",
+        "updatedAt"
+      ]
+    },
+    "AdminMarker": {
+      "title": "AdminMarker",
+      "description": "Server-provisioned marker document designating trusted Creator Studio administrators.",
+      "type": "object",
+      "properties": {
+        "role": {
+          "type": "string",
+          "enum": ["admin"],
+          "description": "Trusted admin role."
+        }
+      },
+      "required": ["role"]
+    }
+  },
+  "firestore": {
+    "/users/{userId}": {
+      "schema": {
+        "$ref": "#/entities/UserProgress"
+      },
+      "description": "Private linked player progress document owned exclusively by userId."
+    },
+    "/publishedStages/{stageId}": {
+      "schema": {
+        "$ref": "#/entities/PublishedStage"
+      },
+      "description": "Shared Bellglass Arcade level database storing stack layouts, targets, par, ball allowance, and card accents."
+    },
+    "/publishedChapters/{chapterId}": {
+      "schema": {
+        "$ref": "#/entities/PublishedChapter"
+      },
+      "description": "Shared Bellglass Arcade chapter publish state and ordering."
+    },
+    "/admins/{userId}": {
+      "schema": {
+        "$ref": "#/entities/AdminMarker"
+      },
+      "description": "Read-only admin role markers checked via exists()."
+    }
+  }
+}
